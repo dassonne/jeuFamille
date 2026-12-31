@@ -1,0 +1,1 @@
+peerjs 1.5.5 et qrcode-generator 2.0.4, tous deux sous licence MIT, copiés depuis npm.
