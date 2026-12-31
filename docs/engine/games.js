@@ -1,5 +1,5 @@
 import { Loup } from './loup.js';
-import { shuffle, clean, matches, near } from './util.js';
+import { shuffle, clean, speedPoints, matches, near } from './util.js';
 
 /* Chaque jeu fournit :
    start()              démarre la partie
@@ -21,7 +21,7 @@ class Quiz {
   action(p, m) {
     if (this.phase !== 'question' || m.a !== 'answer' || this.answers.has(p.id) || !this.options[m.i]) return;
     this.answers.set(p.id, m.i);
-    if (this.options[m.i] === this.good) this.gains[p.id] = 500 + Math.round(500 * this.room.ratio());
+    if (this.options[m.i] === this.good) this.gains[p.id] = speedPoints(this.room.ratio());
     this.check();
   }
   check() { if (this.phase === 'question' && this.room.active().every((p) => this.answers.has(p.id))) this.reveal(); }
@@ -82,7 +82,7 @@ class Dessin {
     const text = clean(m.text, 40);
     if (!text) return;
     if (matches(text, this.word)) {
-      this.gains[p.id] = 300 + Math.round(700 * this.room.ratio());
+      this.gains[p.id] = speedPoints(this.room.ratio());
       this.found.push(p.id);
       this.feed.push({ id: p.id, ok: true });
       this.check();
@@ -300,7 +300,7 @@ class Panique {
     let ok = [...this.out].filter(([, o]) => o.ok);
     if (this.kind === 'stop') ok.sort((a, b) => Math.abs(a[1].ms - 5000) - Math.abs(b[1].ms - 5000));
     this.top = ok.map(([id]) => id);
-    this.top.forEach((id, i) => { this.gains[id] = this.kind === 'freeze' ? 200 : [500, 400, 300][i] ?? 200; this.room.award(id, this.gains[id]); });
+    this.top.forEach((id, i) => { this.gains[id] = this.kind === 'freeze' ? 200 : Math.max(100, Math.round(1000 / 2 ** i)); this.room.award(id, this.gains[id]); });
     this.room.schedule(5000, () => this.next());
   }
   view(p) {

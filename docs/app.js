@@ -14,7 +14,7 @@ const GAMES = {
   imposteur: { icon: '🕵️', name: "L'imposteur", min: 3, color: '#f39b86', text: 'Un traître ne connaît pas le mot secret. Démasquez-le.', rule: 'Chacun dit à voix haute un indice sur le mot secret. Trop précis, tu aides l’imposteur. Trop vague, on te soupçonne.' },
   dessin: { icon: '✏️', name: 'Dessine !', min: 2, color: '#8fd0b5', text: "L'un dessine sur son téléphone, les autres devinent." },
   blind: { icon: '🎵', name: 'Blind test', min: 1, color: '#d9b3ec', text: 'Reconnais l’air, version vieille console.' },
-  quiz: { icon: '🧠', name: 'Quiz des familles', min: 1, color: '#f6d9a0', text: 'Vite et bien : la rapidité rapporte.' },
+  quiz: { icon: '🧠', name: 'Quiz des familles', min: 1, color: '#f6d9a0', text: 'Plus tu réponds vite, plus les points explosent.' },
 };
 const COLORS = ['#22201c', '#c93c26', '#f28c28', '#f2d032', '#2b9a4b', '#2f6fdb', '#8a5a34', '#ffffff'];
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Room } from '../docs/engine/room.js';
-import { matches, near } from '../docs/engine/util.js';
+import { matches, near, speedPoints } from '../docs/engine/util.js';
 import { CONTENT } from '../docs/content.js';
 import { parseTune } from '../docs/ui.js';
 
@@ -226,4 +226,11 @@ test('loup-garou : la potion sauve, le chasseur tire', () => {
   act(room, hunter, 'pick', { id: pack[0].id });
   assert.equal(g.phase, 'shot'); assert.ok(!g.alive.has(pack[0].id));
   room.destroy();
+});
+
+test('rapidité : barème exponentiel, de 2000 à 100', () => {
+  assert.equal(speedPoints(1), 2000); assert.equal(speedPoints(0), 100);
+  // Chaque quart de temps perdu coûte moins que le précédent.
+  const [a, b, c, d, e] = [1, 0.75, 0.5, 0.25, 0].map(speedPoints);
+  assert.ok(a - b > 2 * (b - c) && b - c > 2 * (c - d) && c - d > 2 * (d - e));
 });

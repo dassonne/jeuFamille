@@ -6,6 +6,9 @@ export const shuffle = (list) => {
   }
   return a;
 };
+// Points de rapidité, de 2000 (instantané) à 100 (dernière seconde), en décroissance exponentielle.
+// `left` est la part de temps restante, entre 0 et 1.
+export const speedPoints = (left) => 100 + Math.round(1900 * (Math.exp(4 * left) - 1) / (Math.exp(4) - 1));
 export const clean = (v, max) => String(v ?? '').replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, max).trim();
 export const normalize = (s) => String(s).toLowerCase().replace(/œ/g, 'oe').normalize('NFD').replace(/\p{M}/gu, '')
   .replace(/[^a-z0-9]+/g, ' ').trim();
