@@ -30,7 +30,7 @@ const saved = () => { try { return JSON.parse(localStorage.getItem(SAVE)); } cat
 export const ownsRoom = (code) => saved()?.code === code;
 
 /* ---------- Côté admin : le moteur ---------- */
-export function hostRoom({ identity, resume, onMessage, onStatus, onFail }) {
+export function hostRoom({ identity, screen, resume, onMessage, onStatus, onFail }) {
   const old = resume ? saved() : null;
   let code = old?.code ?? newCode(), room, peer, me, closed = false, timer, tries = 0, last = Date.now();
   const guests = new Set();
@@ -39,7 +39,7 @@ export function hostRoom({ identity, resume, onMessage, onStatus, onFail }) {
     room = new Room(code);
     if (old) room.restore(old);
     const loop = { readyState: 1, send: (t) => queueMicrotask(() => !closed && onMessage(JSON.parse(t))), close() {} };
-    me = room.join(loop, identity).player;
+    me = room.join(loop, identity, { screen }).player;
     room.anchor = me.id; // le moteur tourne ici : ce joueur ne peut pas être retiré
     save();
   }

@@ -5,6 +5,7 @@ On crée une partie, les autres scannent le QR code ou tapent le code à 4 lettr
 
 - **Chacun sur son téléphone** : L'imposteur, Le menteur, Qui de nous…, Dessine !, Blind test, Quiz des familles
 - **Un seul téléphone** : Mimes, L'imposteur
+- **Écran de contrôle** : une tablette pilote la partie et l'affiche pour tous, sans jouer. Elle crée la partie elle-même, ou s'y relie depuis Réglages admin → Relier une tablette
 - **Trois publics** : Enfants 8–16 ans, Tous ensemble, Adultes
 - **Admin** (👑, la personne qui crée la partie) : pause, rythme, points, familles, joueurs, transfert du rôle, animation sans jouer, blagues personnalisées
 

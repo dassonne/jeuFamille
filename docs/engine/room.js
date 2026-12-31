@@ -3,6 +3,7 @@ import { CONTENT, LEVELS } from '../content.js';
 import { shuffle, clean } from './util.js';
 
 export const MAX_PLAYERS = 20;
+export const MAX_SCREENS = 3;
 const HOST_GRACE = 45000;
 const PACES = { calme: 1.5, normal: 1, rapide: 0.7 };
 
@@ -12,19 +13,29 @@ export class Room {
   constructor(code) {
     this.code = code; this.players = new Map(); this.host = null; this.owner = null; this.game = null; this.type = null;
     this.results = null; this.used = {}; this.seq = 0; this.touched = Date.now();
+    // Clé secrète qui permet à une tablette de devenir écran de contrôle.
+    this.key = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
     this.level = 'tous'; this.pace = 'normal'; this.paused = null; this.custom = { vote: [], dessin: [] };
   }
 
   connected() { return [...this.players.values()].filter((p) => p.ws); }
   active() { return this.connected().filter((p) => p.plays); } // connectés et qui jouent
 
-  join(ws, { token, name, avatar, family }) {
+  isAdmin(p) { return p.id === this.host || !!p.screen; }
+  // Appareil qui diffuse le son : la tablette si elle est là, sinon l'admin.
+  sound() { return this.connected().find((p) => p.screen)?.id ?? this.host; }
+
+  join(ws, { token, name, avatar, family, key }, trusted = {}) {
+    if (key && key !== this.key) return { error: "Ce lien d'écran de contrôle n'est pas valide." };
+    const screen = !!key || !!trusted.screen, count = (s) => [...this.players.values()].filter((x) => !!x.screen === s).length;
     let p = [...this.players.values()].find((x) => x.token === token);
     if (!p) {
-      if (this.players.size >= MAX_PLAYERS) return { error: 'La partie est complète.' };
+      if (screen && count(true) >= MAX_SCREENS) return { error: 'Trop d’écrans de contrôle sont déjà reliés.' };
+      if (!screen && count(false) >= MAX_PLAYERS) return { error: 'La partie est complète.' };
       p = { id: Math.random().toString(36).slice(2, 10).padEnd(8, '0'), token, score: 0, gameScore: 0, plays: true };
       this.players.set(p.id, p);
     } else if (p.ws && p.ws !== ws) p.ws.close(4001, 'replaced');
+    if (screen) Object.assign(p, { screen: true, plays: false });
     const base = clean(name, 14) || 'Joueur';
     let unique = base;
     for (let n = 2; [...this.players.values()].some((x) => x !== p && x.name === unique); n++) unique = `${base} ${n}`;
@@ -65,12 +76,12 @@ export class Room {
 
   handle(p, m) {
     this.touched = Date.now();
-    const host = p.id === this.host;
+    const admin = this.isAdmin(p);
     if (m.t === 'leave') this.remove(p.id);
     else if (m.t === 'act') {
       if (!this.game || this.paused || !p.plays || m.seq !== this.seq) return;
       if (this.game.action(p, m) === false) return;
-    } else if (!host) return;
+    } else if (!admin) return;
     else if (m.t === 'start') {
       const G = Object.hasOwn(GAMES, m.game) && GAMES[m.game];
       if (!G || this.game) return;
@@ -93,7 +104,7 @@ export class Room {
   settings(p, m) {
     if (Object.hasOwn(LEVELS, m.level ?? '')) this.level = m.level;
     if (Object.hasOwn(PACES, m.pace ?? '')) this.pace = m.pace;
-    if (typeof m.plays === 'boolean' && !this.game) p.plays = m.plays;
+    if (typeof m.plays === 'boolean' && !this.game && !p.screen) p.plays = m.plays;
     for (const key of ['vote', 'dessin']) {
       if (Array.isArray(m.custom?.[key])) this.custom[key] = m.custom[key].slice(0, 60).map((x) => clean(x, key === 'vote' ? 120 : 30)).filter(Boolean);
     }
@@ -118,12 +129,12 @@ export class Room {
 
   // Sauvegarde locale, pour survivre au rechargement de la page qui héberge la partie.
   snapshot() {
-    const { code, owner, level, pace, custom } = this;
-    return { code, owner, level, pace, custom, used: Object.fromEntries(Object.entries(this.used).map(([k, v]) => [k, [...v].map(key)])),
+    const { code, key: secret, owner, level, pace, custom } = this;
+    return { code, key: secret, owner, level, pace, custom, used: Object.fromEntries(Object.entries(this.used).map(([k, v]) => [k, [...v].map(key)])),
       players: [...this.players.values()].map(({ ws, ...p }) => p) };
   }
   restore(d) {
-    Object.assign(this, { owner: d.owner, host: d.owner, level: d.level, pace: d.pace, custom: d.custom });
+    Object.assign(this, { key: d.key ?? this.key, owner: d.owner, host: d.owner, level: d.level, pace: d.pace, custom: d.custom });
     for (const p of d.players) this.players.set(p.id, { ...p, ws: null });
     this.used = Object.fromEntries(Object.entries(d.used ?? {}).map(([k, v]) => [k, new Set(this.pool(k).filter((x) => v.includes(key(x))))]));
   }
@@ -166,12 +177,12 @@ export class Room {
   toast(p, text) { this.send(p, { t: 'toast', text }); }
   broadcast(msg, except) { for (const p of this.connected()) if (p.id !== except) this.send(p, msg); }
   update() {
-    const players = [...this.players.values()].map(({ id, name, avatar, family, score, gameScore, plays, ws }) =>
-      ({ id, name, avatar, family, score, gameScore, plays, online: !!ws }));
+    const players = [...this.players.values()].map(({ id, name, avatar, family, score, gameScore, plays, screen, ws }) =>
+      ({ id, name, avatar, family, score, gameScore, plays, screen: !!screen, online: !!ws }));
     for (const p of this.connected()) {
       this.send(p, {
-        t: 'state', code: this.code, me: p.id, host: this.host, anchor: this.anchor, players, seq: this.seq, results: this.results, level: this.level, pace: this.pace,
-        ...(p.id === this.host && { custom: this.custom }),
+        t: 'state', code: this.code, me: p.id, host: this.host, anchor: this.anchor, admin: this.isAdmin(p), sound: this.sound(), players, seq: this.seq, results: this.results, level: this.level, pace: this.pace,
+        ...(this.isAdmin(p) && { custom: this.custom, key: this.key }),
         game: this.game && { type: this.type, paused: !!this.paused, left: this.paused ?? Math.max(0, this.deadline - Date.now()), duration: this.duration, ...this.game.view(p) },
       });
     }

@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node test/serve.js",
     "test": "node --test test/*.test.js",
-    "e2e": "node test/e2e.js"
+    "e2e": "node test/e2e.js",
+    "e2e:tablette": "node test/e2e-tablette.js"
   },
   "devDependencies": {
     "peer": "^1.0.2",

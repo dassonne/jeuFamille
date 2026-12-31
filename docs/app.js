@@ -24,17 +24,21 @@ const token = () => { let t = store.get('jf-token'); if (!t) { t = Array.from(cr
 const me = store.get('jf-me') ?? { name: '', family: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)] };
 let urlCode = (new URLSearchParams(location.search).get('code') ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 
+const urlKey = new URLSearchParams(location.search).get('ctl') ?? '';
+let screen = !!store.get('jf-screen'); // cet appareil est-il un écran de contrôle ?
+const setScreen = (v) => { screen = v; store.set('jf-screen', v); };
+
 let page = 'home', S = null, link = null, session = null, online = false, joining = false;
 let deadline = 0, strokes = [], color = COLORS[0], width = 10, panel = false, tunePlayed = null, code = urlCode;
 
 /* ---------- Connexion ---------- */
 const BASE = location.origin + location.pathname;
-function connect(target, resume) {
+function connect(target, resume, key) {
   link?.close();
   session = target; joining = true; draw();
   const mine = (fn) => (...args) => { if (link === null || link === self) fn(...args); };
   const options = {
-    code: target, resume, identity: { token: token(), ...me }, onMessage: mine(receive),
+    code: target, resume, screen, identity: { token: token(), ...(screen ? { name: 'Tablette', avatar: '📺', family: '' } : me), ...(key && { key }) }, onMessage: mine(receive),
     onStatus: mine((ok) => { online = ok; if (S) draw(); }),
     onFail: mine((text) => { toast(text); leave(true); }),
   };
@@ -47,7 +51,7 @@ function receive(m) {
     if (S?.game && !m.game || S?.seq !== m.seq) stopTune();
     if (!S) { session = m.code; store.set('jf-session', m.code); history.replaceState(null, '', `?code=${m.code}`); }
     S = m; page = 'room'; joining = false;
-    if (m.host !== m.me) panel = false;
+    if (!m.admin) panel = false;
     deadline = Date.now() + (m.game?.left ?? 0);
     draw(); autoTune();
   } else if (m.t === 'strokes') { strokes = m.list; repaint(); }
@@ -73,13 +77,15 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------- Écrans ---------- */
-const isHost = () => S.me === S.host;
+const isHost = () => S.admin;
+const onScreen = () => !!P(S.me)?.screen;
 const P = (id) => S.players.find((p) => p.id === id);
 const tag = (id) => { const p = P(id); return p ? `${esc(p.avatar)} ${esc(p.name)}` : 'Quelqu’un'; };
 const tags = (ids) => ids.map(tag).join(', ');
 const nb = (n) => n.toLocaleString('fr-FR');
 
 function home() {
+  if (urlKey && urlCode) return `<div class="stack"><h1>Écran de contrôle</h1><p>Cet appareil va piloter et afficher la partie ${esc(urlCode)}. Il ne joue pas.</p><button class="btn" data-act="pair">Relier cet écran</button></div>`;
   const last = store.get('jf-session');
   return `<div class="stack"><h1>Jeu de familles</h1><p>Huit jeux de soirée. Chacun sur son téléphone, sans rien installer.</p>
   <div class="card stack"><label>Ton prénom <span class="muted">(ou celui de votre duo, si vous partagez un téléphone)</span><input id="name" maxlength="14" autocomplete="off" data-key="name" value="${esc(me.name)}"></label>
@@ -89,7 +95,8 @@ function home() {
     <button class="btn" data-act="create">Créer une partie</button>
     <div class="row"><input id="code" class="codein grow" maxlength="4" autocomplete="off" autocapitalize="characters" aria-label="Code de la partie" placeholder="CODE" data-key="code" value="${esc(code)}"><button class="btn alt sm" style="min-height:58px" data-act="join">Rejoindre</button></div>`}
     ${last && last !== urlCode ? `<button class="btn alt" data-act="resume">Reprendre la partie ${esc(last)}</button>` : ''}</div>
-  <button class="btn alt" data-act="local">Jouer avec un seul téléphone</button></div>`;
+  <button class="btn alt" data-act="local">Jouer avec un seul téléphone</button>
+  ${urlCode ? '' : '<button class="btn alt" data-act="tablet">Utiliser cette tablette comme écran de contrôle</button>'}</div>`;
 }
 
 function ranking(key) {
@@ -101,21 +108,23 @@ function ranking(key) {
     <ol class="rank">${list.map((p) => `<li>${esc(p.avatar)} ${esc(p.name)}<b>${nb(p[key])}</b></li>`).join('')}</ol>`;
 }
 
-let qrCache = {};
-function qr(code) {
-  if (!qrCache[code]) { const q = qrcode(0, 'M'); q.addData(`${BASE}?code=${code}`); q.make(); qrCache = { [code]: q.createDataURL(6, 12) }; }
-  return qrCache[code];
+const qrCache = {};
+const joinUrl = (code, key) => `${BASE}?code=${code}${key ? `&ctl=${key}` : ''}`;
+function qr(code, key) {
+  const url = joinUrl(code, key);
+  if (!qrCache[url]) { const q = qrcode(0, 'M'); q.addData(url); q.make(); qrCache[url] = q.createDataURL(6, 12); }
+  return qrCache[url];
 }
 function lobby() {
   const n = S.players.filter((p) => p.online && p.plays).length;
   const invite = `<img class="qr" src="${qr(S.code)}" alt="QR code pour rejoindre la partie ${S.code}"><button class="btn alt" data-act="share">Envoyer le lien</button>`;
   return `<div class="stack">${S.players.some((p) => p.score) ? `<details class="card center" data-key="inv"><summary>Inviter quelqu'un<br><span class="code">${S.code}</span></summary><div class="stack">${invite}</div></details>` : `<div class="card stack center"><p>Scanne le QR code, ou va sur <b>${esc(BASE.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</b> avec le code</p><p class="code">${S.code}</p>${invite}</div>`}
-    <div class="people">${S.players.map((p) => `<span class="chip ${p.online ? '' : 'off'}">${esc(p.avatar)} ${esc(p.name)}${p.family ? ` · ${esc(p.family)}` : ''}${p.id === S.host ? ' 👑' : ''}</span>`).join('')}</div>
-    ${isHost() ? `<div class="card stack tight"><h3>Pour qui ?</h3>${seg('level', LEVELS, S.level)}</div>${link?.host ? '<p class="muted">La partie tourne sur ce téléphone : garde cette page ouverte et l’écran allumé.</p>' : ''}<h2>Choisis un jeu</h2>
+    <div class="people">${S.players.filter((p) => !p.screen).map((p) => `<span class="chip ${p.online ? '' : 'off'}">${esc(p.avatar)} ${esc(p.name)}${p.family ? ` · ${esc(p.family)}` : ''}${p.id === S.host ? ' 👑' : ''}</span>`).join('')}</div>
+    ${isHost() ? `${onScreen() ? '' : `<div class="card stack tight"><h3>Pour qui ?</h3>${seg('level', LEVELS, S.level)}</div>`}${link?.host ? '<p class="muted">La partie tourne sur cet appareil : garde cette page ouverte et l’écran allumé.</p>' : ''}<h2>Choisis un jeu</h2>
     <div class="games">${Object.entries(GAMES).map(([k, g]) => `<button class="game" style="--c:${g.color}" data-act="start" data-v="${k}" ${n < g.min ? 'disabled' : ''}><span class="ico">${g.icon}</span><b>${g.name}</b><span>${n < g.min ? `À partir de ${g.min} joueurs` : g.text}</span></button>`).join('')}</div>`
     : `<p class="center">${tag(S.host)} choisit le prochain jeu…</p>`}
     ${S.players.some((p) => p.score) ? `<div class="card stack tight"><h2>Classement de la soirée</h2>${ranking('score')}</div>` : ''}
-    <div class="row">${isHost() ? '<button class="btn alt sm" data-act="panel">Réglages admin</button>' : ''}<button class="btn alt sm" data-act="leave">Quitter</button></div></div>`;
+    <div class="row">${isHost() && !onScreen() ? '<button class="btn alt sm" data-act="panel">Réglages admin</button>' : ''}<button class="btn alt sm" data-act="leave">Quitter</button></div></div>`;
 }
 
 function results() {
@@ -124,17 +133,18 @@ function results() {
 }
 
 function admin() {
-  return `<div class="stack"><div class="row between"><h2>Réglages admin</h2><button class="btn sm" data-act="panel">Fermer</button></div>
+  return `<div class="stack"><div class="row between"><h2>${onScreen() ? 'Contrôle' : 'Réglages admin'}</h2>${onScreen() ? '' : '<button class="btn sm" data-act="panel">Fermer</button>'}</div>
     ${S.game ? `<div class="card stack tight"><h3>Partie en cours</h3><button class="btn" data-act="pause">${S.game.paused ? 'Reprendre' : 'Mettre en pause'}</button><button class="btn red" data-act="stop">Terminer ce jeu</button></div>` : ''}
     <div class="card stack tight"><h3>Pour qui ?</h3>${seg('level', LEVELS, S.level)}<h3>Rythme</h3>${seg('pace', PACES, S.pace)}
-      <h3>Mon rôle</h3>${S.game ? '<p class="muted">Modifiable entre deux jeux.</p>' : seg('plays', { true: 'Je joue', false: "J'anime seulement" }, String(P(S.me).plays))}</div>
+      ${onScreen() ? '' : `<h3>Mon rôle</h3>${S.game ? '<p class="muted">Modifiable entre deux jeux.</p>' : seg('plays', { true: 'Je joue', false: "J'anime seulement" }, String(P(S.me).plays))}`}</div>
+    ${onScreen() ? (S.game ? `<div class="card stack tight"><h3>Classement de la soirée</h3>${ranking('score')}</div>` : '') : `<details class="card"><summary>Relier une tablette</summary><div class="stack"><p>Scanne ce code avec la tablette : elle affichera le jeu et pourra tout piloter. Ne le montre pas aux joueurs.</p><img class="qr" src="${qr(S.code, S.key)}" alt="QR code pour relier une tablette"><button class="btn alt" data-act="sharectl">Envoyer le lien</button></div></details>`}
     <div class="card stack"><h3>Vos blagues à vous</h3><p class="muted">Une idée par ligne. Elles passent en priorité.</p>
       <label>Qui de nous…<textarea id="c-vote" data-key="cv" placeholder="chanterait à table toute la soirée">${esc(S.custom?.vote.join('\n'))}</textarea></label>
       <label>Mots à dessiner<textarea id="c-dessin" data-key="cd" placeholder="la voiture de papi">${esc(S.custom?.dessin.join('\n'))}</textarea></label><button class="btn" data-act="custom">Enregistrer</button></div>
-    <div class="card stack"><h3>Joueurs</h3>${S.players.map((p) => `<div class="stack tight pl" data-key="${p.id}"><div class="row between"><b>${esc(p.avatar)} ${esc(p.name)}${p.online ? '' : ' (déconnecté)'}</b><span>${nb(p.score)} pts</span></div>
+    <div class="card stack"><h3>Joueurs</h3>${S.players.filter((p) => !p.screen).map((p) => `<div class="stack tight pl" data-key="${p.id}"><div class="row between"><b>${esc(p.avatar)} ${esc(p.name)}${p.online ? '' : ' (déconnecté)'}</b><span>${nb(p.score)} pts</span></div>
       <input aria-label="Famille de ${esc(p.name)}" placeholder="Famille" maxlength="18" data-change="family" data-id="${p.id}" value="${esc(p.family)}">
       <div class="row"><button class="btn alt sm" data-act="pts" data-id="${p.id}" data-v="-100">−100</button><button class="btn alt sm" data-act="pts" data-id="${p.id}" data-v="100">+100</button>
-      ${p.id !== S.me ? `${p.online ? `<button class="btn alt sm" data-act="give" data-id="${p.id}">Nommer admin</button>` : ''}${p.id === S.anchor ? '' : `<button class="btn alt sm" data-act="kick" data-id="${p.id}">Retirer</button>`}` : ''}</div></div>`).join('')}</div>
+      ${p.id !== S.me ? `${p.online ? `<button class="btn alt sm" data-act="give" data-id="${p.id}">Nommer admin</button>` : ''}${p.id === S.anchor ? '' : `<button class="btn alt sm" data-act="kick" data-id="${p.id}">Retirer</button>`}` : ''}</div></div>`).join('')}${S.players.filter((p) => p.screen && p.id !== S.me && p.id !== S.anchor).map((p) => `<div class="row between pl" data-key="${p.id}"><b>📺 ${esc(p.name)}${p.online ? '' : ' (déconnectée)'}</b><button class="btn alt sm" data-act="kick" data-id="${p.id}">Retirer</button></div>`).join('')}</div>
     <button class="btn alt" data-act="reset">Remettre les scores à zéro</button></div>`;
 }
 
@@ -145,7 +155,7 @@ const voters = (g, v) => Object.keys(g.picks).filter((id) => g.picks[id] === v);
 const VIEWS = {
   quiz(g) {
     const done = g.phase === 'reveal', can = !done && g.mine === null && P(S.me).plays;
-    return `<div class="card stack"><h2>${esc(g.q)}</h2>${g.tune ? (done ? '' : `<p class="muted">${isHost() ? 'Le son sort de ton téléphone. Monte le volume !' : `Le son sort du téléphone de ${tag(S.host)}.`}</p><button class="btn alt" data-act="tune">${isHost() ? 'Rejouer l’air' : 'Écouter aussi ici'}</button>`) : ''}
+    return `<div class="card stack"><h2>${esc(g.q)}</h2>${g.tune ? (done ? '' : `<p class="muted">${S.sound === S.me ? 'Le son sort de cet appareil. Monte le volume !' : P(S.sound)?.screen ? 'Le son sort de la tablette.' : `Le son sort du téléphone de ${tag(S.sound)}.`}</p><button class="btn alt" data-act="tune">${S.sound === S.me ? 'Rejouer l’air' : 'Écouter aussi ici'}</button>`) : ''}
       <div class="opts">${g.options.map((o, i) => `<button class="opt ${g.mine === i ? 'mine' : ''} ${done ? (i === g.good ? 'good' : 'bad') : ''}" data-act="answer" data-i="${i}" ${can ? '' : 'disabled'}>${esc(o)}${done && voters(g, i).length ? `<small>${tags(voters(g, i))}</small>` : ''}</button>`).join('')}</div></div>${done ? gain(g) : waiting(g)}`;
   },
   blind(g) { return VIEWS.quiz(g); },
@@ -185,7 +195,7 @@ function gameView() {
   const g = S.game, info = GAMES[g.type];
   return `<div class="stack"><div class="stack tight"><div class="row between"><h3>${info.icon} ${info.name} <span class="muted">${g.round}/${g.total}</span></h3><span class="secs" id="secs"></span></div><div class="bar" id="bar"><i data-live="1"></i></div></div>
     ${g.paused ? `<div class="card stack center"><p class="big">⏸️</p><h2>Pause</h2>${isHost() ? '<button class="btn" data-act="pause">Reprendre</button>' : ''}</div>` : VIEWS[g.type](g)}
-    ${isHost() ? `<div class="row admin"><button class="btn sm grow" data-act="skip" ${g.paused ? 'disabled' : ''}>${g.phase === 'reveal' ? 'Suite' : g.phase === 'talk' ? 'Passer au vote' : 'Passer'}</button><button class="btn alt sm" data-act="panel">Admin</button></div>` : ''}</div>`;
+    ${isHost() ? `<div class="row admin"><button class="btn sm grow" data-act="skip" ${g.paused ? 'disabled' : ''}>${g.phase === 'reveal' ? 'Suite' : g.phase === 'talk' ? 'Passer au vote' : 'Passer'}</button>${onScreen() ? '' : '<button class="btn alt sm" data-act="panel">Admin</button>'}</div>` : ''}</div>`;
 }
 
 function draw() {
@@ -196,9 +206,13 @@ function draw() {
   else if (page === 'local') html = viewLocal();
   else html = `${online ? '' : `<p class="off-bar">${link?.host ? 'Réseau coupé : reconnexion…' : 'Reconnexion…'}</p>`}${panel ? admin() : S.game ? gameView() : S.results ? results() : lobby()}`;
   const view = page === 'room' ? `${panel}${S.game?.type}${S.game?.round}${S.game?.phase}${!!S.results}` : page + joining;
+  const wide = page === 'room' && onScreen();
+  document.body.classList.toggle('wide', wide);
   // Une clé par écran : on repart d'une page neuve quand l'écran change.
-  paint($('#app'), `<div data-key="${esc(view)}">${html}</div>`);
-  if (view !== draw.last) { draw.last = view; if (!$('#cv')) scrollTo(0, 0); }
+  // Sur la tablette, le panneau de contrôle reste en place à côté du jeu.
+  const body = `<div data-key="${esc(view)}">${html}</div>`;
+  paint($('#app'), wide ? `<div class="ctl" data-key="ctl"><main>${body}</main><aside>${admin()}</aside></div>` : body);
+  if (view !== draw.last) { draw.last = view; if (!$('#cv') && !wide) scrollTo(0, 0); }
   if ($('#cv') && $('#cv') !== had) { pen(); repaint(); }
   clock();
 }
@@ -213,7 +227,7 @@ function clock() {
 setInterval(clock, 200);
 function autoTune() {
   const g = S.game;
-  if (g?.type === 'blind' && g.phase === 'question' && !g.paused && isHost() && tunePlayed !== S.seq) { tunePlayed = S.seq; playTune(g.tune); }
+  if (g?.type === 'blind' && g.phase === 'question' && !g.paused && S.sound === S.me && tunePlayed !== S.seq) { tunePlayed = S.seq; playTune(g.tune); }
 }
 
 /* ---------- Dessin ---------- */
@@ -253,24 +267,28 @@ function identity() {
   return true;
 }
 const lines = (id) => $(id).value.split('\n').map((x) => x.trim()).filter(Boolean);
+async function shareLink(url, text) {
+  try { if (navigator.share) await navigator.share({ title: 'Jeu de familles', text, url }); else { await navigator.clipboard.writeText(url); toast('Lien copié.'); } }
+  catch (e) { if (e.name !== 'AbortError') toast(url); }
+}
 const ACTIONS = {
   avatar(d) { me.avatar = d.v; store.set('jf-me', me); draw(); },
-  create() { if (identity()) connect(null); },
+  create() { if (identity()) { setScreen(false); connect(null); } },
+  tablet() { unlockAudio(); awake(); setScreen(true); connect(null); },
+  pair() { unlockAudio(); awake(); setScreen(true); connect(urlCode, false, urlKey); },
   join() {
     if (!identity()) return;
     const c = (urlCode || $('#code').value).trim().toUpperCase();
     if (c.length !== 4) return toast('Le code fait 4 lettres.');
+    if (c !== store.get('jf-session')) setScreen(false);
     connect(c, ownsRoom(c));
   },
-  resume() { const c = store.get('jf-session'); if (identity()) connect(c, ownsRoom(c)); },
+  resume() { const c = store.get('jf-session'); if (screen || identity()) { unlockAudio(); awake(); connect(c, ownsRoom(c)); } },
   local() { page = 'local'; openLocal(draw, () => { page = 'home'; draw(); }); },
   leave() { if (confirm(link?.host ? 'Fermer la partie pour tout le monde ?' : 'Quitter la partie ? Tes points seront perdus.')) { if (!link?.host) send({ t: 'leave' }); leave(); } },
   cancel() { leave(true); },
-  async share() {
-    const url = `${BASE}?code=${S.code}`;
-    try { if (navigator.share) await navigator.share({ title: 'Jeu de familles', text: `Rejoins la partie ${S.code}`, url }); else { await navigator.clipboard.writeText(url); toast('Lien copié.'); } }
-    catch (e) { if (e.name !== 'AbortError') toast(url); }
-  },
+  share() { return shareLink(joinUrl(S.code), `Rejoins la partie ${S.code}`); },
+  sharectl() { return shareLink(joinUrl(S.code, S.key), 'Écran de contrôle'); },
   start(d) { unlockAudio(); send({ t: 'start', game: d.v }); },
   skip() { send({ t: 'skip', seq: S.seq }); },
   stop() { if (confirm('Terminer ce jeu maintenant ?')) { panel = false; send({ t: 'stop' }); } },
@@ -317,4 +335,4 @@ for (const ev of ['pointerup', 'pointercancel', 'blur']) window.addEventListener
 document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-hold]')) e.preventDefault(); });
 
 draw();
-if (urlCode && me.name && store.get('jf-session') === urlCode) { awake(); connect(urlCode, ownsRoom(urlCode)); }
+if (urlCode && !urlKey && (me.name || screen) && store.get('jf-session') === urlCode) { awake(); connect(urlCode, ownsRoom(urlCode)); }

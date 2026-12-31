@@ -124,3 +124,21 @@ test('la partie survit au rechargement du téléphone hôte', () => {
   assert.equal(copy.host, a2.id); assert.equal(b2.score, 300); assert.equal(copy.used.quiz.size, 8);
   room.destroy(); copy.destroy();
 });
+
+test('écran de contrôle : pilote sans jouer, avec la clé seulement', () => {
+  const { room, ps: [a, b, c] } = setup(3);
+  const link = (key, i) => { const ws = { readyState: 1, log: [], send(m) { this.log.push(JSON.parse(m)); }, close() {} }; return { ws, ...room.join(ws, { token: `tab-${i}`, name: 'Tablette', avatar: '📺', key }) }; };
+  assert.ok(link('mauvaise', 1).error); assert.equal(room.players.size, 3);
+  assert.equal(b.last().key, undefined); assert.equal(a.last().key, room.key);
+  const { player: t, ws } = link(room.key, 2), last = () => ws.log.findLast((m) => m.t === 'state');
+  assert.equal(room.host, a.id); assert.equal(last().admin, true); assert.equal(last().sound, t.id);
+  room.handle(t, { t: 'settings', plays: true }); assert.equal(t.plays, false);
+  start(room, t, 'imposteur');
+  assert.ok(room.game && !room.game.cast.includes(t.id)); assert.equal(last().game.word, undefined);
+  room.handle(t, { t: 'pause' }); assert.ok(room.paused); room.handle(a, { t: 'pause' }); assert.equal(room.paused, null);
+  room.handle(b, { t: 'stop' }); assert.ok(room.game);
+  room.handle(t, { t: 'stop' }); assert.equal(room.game, null);
+  const copy = new Room('TEST'); copy.restore(JSON.parse(JSON.stringify(room.snapshot())));
+  assert.equal(copy.key, room.key); assert.ok(copy.players.get(t.id).screen);
+  room.destroy(); copy.destroy();
+});
