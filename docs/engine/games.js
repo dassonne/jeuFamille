@@ -1,4 +1,5 @@
-import { shuffle, clean, normalize, matches, near } from './util.js';
+import { Loup } from './loup.js';
+import { shuffle, clean, matches, near } from './util.js';
 
 /* Chaque jeu fournit :
    start()              démarre la partie
@@ -63,16 +64,15 @@ class Dessin {
     this.room.broadcast({ t: 'strokes', list: [] });
     this.room.schedule(15000, () => this.choose(this.choices[0]));
   }
+  strokesFor() { return this.strokes; }
   choose(word) { this.word = word; this.phase = 'draw'; this.room.schedule(80000, () => this.reveal()); }
   action(p, m) {
     const isDrawer = p.id === this.drawer;
     if (this.phase === 'choose' && isDrawer && m.a === 'choose' && this.choices[m.i]) return this.choose(this.choices[m.i]);
     if (this.phase !== 'draw') return;
     if (isDrawer && m.a === 'draw') {
-      const s = m.s;
-      if (!s || !/^#[0-9a-f]{6}$/.test(s.c) || !(s.w > 0 && s.w <= 80) || !Array.isArray(s.p) || s.p.length < 2 || s.p.length > 400
-        || !s.p.every(Number.isFinite) || this.strokes.length > 8000) return;
-      const seg = { c: s.c, w: s.w, p: s.p };
+      const seg = segment(m.s);
+      if (!seg || this.strokes.length > 8000) return false;
       this.strokes.push(seg);
       this.room.broadcast({ t: 'seg', s: seg }, p.id);
       return false; // rien d'autre à renvoyer
@@ -114,99 +114,199 @@ class Dessin {
   }
 }
 
-const tidy = (s) => { const t = clean(s, 120).replace(/[.\s]+$/, ''); return t.charAt(0).toUpperCase() + t.slice(1); };
+// Vérifie un morceau de trait reçu d'un téléphone.
+const segment = (s) => s && /^#[0-9a-f]{6}$/.test(s.c) && s.w > 0 && s.w <= 80 && Array.isArray(s.p) && s.p.length >= 2 && s.p.length <= 400
+  && s.p.every(Number.isFinite) && { c: s.c, w: s.w, p: s.p };
 
-class Bluff {
-  static min = 2;
-  constructor(room) { this.room = room; this.total = 5; this.items = room.pick('bluff', this.total); this.i = -1; }
+// Téléphone dessiné : phrase → dessin → phrase… chaque carnet passe de main en main, puis on découvre tout.
+class Chaine {
+  static min = 3;
+  constructor(room) {
+    this.room = room; this.cast = shuffle(room.active().map((p) => p.id));
+    this.steps = this.cast.length >= 5 ? 5 : 3;
+    this.books = this.cast.map((id) => ({ owner: id, pages: [], idea: room.pick('chaine', 1)[0] }));
+    this.step = -1;
+  }
   start() { this.next(); }
+  book(id) { const n = this.cast.length; return this.books[(this.cast.indexOf(id) - this.step + n * 9) % n]; }
   next() {
-    if (++this.i >= this.total) return this.room.finish();
-    [this.word, this.truth] = this.items[this.i];
-    this.texts = new Map(); this.votes = new Map(); this.options = []; this.gains = {}; this.phase = 'write';
-    this.room.schedule(75000, () => this.vote());
+    if (++this.step >= this.steps) { this.b = 0; this.pg = -1; return this.turn(); }
+    this.phase = this.step === 0 ? 'write' : this.step % 2 ? 'draw' : 'guess';
+    this.work = new Map(this.cast.map((id) => [id, { text: '', strokes: [], done: false }]));
+    for (const p of this.room.connected()) this.room.send(p, { t: 'strokes', list: this.strokesFor(p) });
+    this.room.schedule({ write: 60000, draw: 80000, guess: 45000 }[this.phase], () => this.collect());
+  }
+  strokesFor(p) {
+    if (this.phase === 'album') return this.page().strokes ?? [];
+    if (!this.cast.includes(p.id)) return [];
+    return this.phase === 'guess' ? this.book(p.id).pages.at(-1).strokes : this.work.get(p.id).strokes;
+  }
+  collect() {
+    for (const id of this.cast) {
+      const w = this.work.get(id), book = this.book(id);
+      book.pages.push(this.phase === 'draw' ? { by: id, strokes: w.strokes } : { by: id, text: w.text || (this.phase === 'write' ? book.idea : '???') });
+    }
+    this.next();
+  }
+  page() { return this.books[this.b].pages[this.pg]; }
+  turn() {
+    if (++this.pg >= this.steps) { this.b++; this.pg = 0; }
+    if (this.b >= this.books.length) return this.room.finish();
+    this.phase = 'album'; this.likes = new Set(); this.kept = false;
+    const page = this.page(), first = this.books[this.b].pages[0].text;
+    // La phrase a survécu jusqu'au bout : tout le carnet gagne.
+    if (this.pg === this.steps - 1 && (matches(page.text, first) || near(page.text, first))) {
+      this.kept = true;
+      for (const x of this.books[this.b].pages) this.room.award(x.by, 300);
+    }
+    this.room.broadcast({ t: 'strokes', list: page.strokes ?? [] });
+    this.room.schedule(page.strokes ? 9000 : this.pg === this.steps - 1 ? 8000 : 5000, () => this.turn());
   }
   action(p, m) {
-    if (this.phase === 'write' && m.a === 'write' && !this.texts.has(p.id)) {
-      const text = tidy(m.text);
-      if (text.length < 3) return this.room.toast(p, 'Un peu plus long !');
-      if ([this.truth, ...this.texts.values()].some((t) => normalize(t) === normalize(text)))
-        return this.room.toast(p, 'Déjà proposé, trouve autre chose !');
-      this.texts.set(p.id, text);
-      this.check();
-    } else if (this.phase === 'vote' && m.a === 'vote' && !this.votes.has(p.id)) {
-      const o = this.options[m.i];
-      if (!o || o.by === p.id) return;
-      this.votes.set(p.id, m.i);
-      this.check();
+    if (this.phase === 'album') {
+      if (m.a !== 'like' || this.likes.has(p.id) || this.page().by === p.id) return;
+      this.likes.add(p.id); this.room.award(this.page().by, 50);
+      return;
     }
+    const w = this.work.get(p.id);
+    if (!w || w.done) return;
+    if (this.phase === 'draw') {
+      if (m.a === 'draw') { const s = segment(m.s); if (s && w.strokes.length < 2500) w.strokes.push(s); return false; }
+      if (m.a === 'clear') { w.strokes = []; this.room.send(p, { t: 'strokes', list: [] }); return false; }
+      if (m.a !== 'done') return;
+      if (!w.strokes.length) return this.room.toast(p, 'Dessine au moins un trait !');
+    } else {
+      if (m.a !== 'draft' && m.a !== 'done') return;
+      w.text = clean(m.text, 80);
+      if (m.a === 'draft') return false; // gardé si le temps s'écoule
+      if (!w.text && this.phase === 'guess') return this.room.toast(p, 'Tente quelque chose !');
+    }
+    w.done = true;
+    this.check();
   }
   check() {
-    const done = this.phase === 'write' ? this.texts : this.phase === 'vote' ? this.votes : null;
-    if (done && this.room.active().every((p) => done.has(p.id))) this.phase === 'write' ? this.vote() : this.reveal();
-  }
-  vote() {
-    const list = [{ text: this.truth, by: 'truth' }, ...[...this.texts].map(([by, text]) => ({ by, text }))];
-    // À peu de joueurs, on complète avec de fausses définitions.
-    const decoys = shuffle(this.room.pool('bluff').filter(([w]) => w !== this.word));
-    while (list.length < 4) list.push({ text: decoys.pop()[1], by: 'decoy' });
-    this.options = shuffle(list);
-    this.phase = 'vote';
-    this.room.schedule(40000, () => this.reveal());
-  }
-  reveal() {
-    this.phase = 'reveal';
-    const add = (id, n) => { this.gains[id] = (this.gains[id] ?? 0) + n; };
-    for (const [id, i] of this.votes) {
-      const { by } = this.options[i];
-      if (by === 'truth') add(id, 1000);
-      else if (by !== 'decoy') add(by, 500);
-    }
-    for (const [id, pts] of Object.entries(this.gains)) this.room.award(id, pts);
-    this.room.schedule(20000, () => this.next());
+    if (this.phase !== 'album' && this.room.active().filter((p) => this.cast.includes(p.id)).every((p) => this.work.get(p.id).done)) this.collect();
   }
   view(p) {
-    const done = this.phase === 'reveal';
-    return {
-      round: this.i + 1, total: this.total, phase: this.phase, word: this.word,
-      mine: this.texts.get(p.id) ?? null, myVote: this.votes.get(p.id) ?? null,
-      answered: [...(this.phase === 'write' ? this.texts : this.votes).keys()],
-      options: this.options.map((o) => (done ? o : { text: o.text, own: o.by === p.id })),
-      ...(done && { picks: Object.fromEntries(this.votes), gains: this.gains }),
-    };
+    if (this.phase === 'album') {
+      const book = this.books[this.b], page = this.page();
+      return { round: this.b + 1, total: this.books.length, phase: 'album', page: this.pg, pages: this.steps, owner: book.owner, by: page.by, text: page.text ?? null,
+        before: book.pages.slice(0, this.pg).filter((x) => x.text).at(-1)?.text ?? null, first: book.pages[0].text,
+        likes: this.likes.size, liked: this.likes.has(p.id), kept: this.kept, last: this.pg === this.steps - 1 };
+    }
+    const w = this.work.get(p.id), playing = !!w;
+    return { round: this.step + 1, total: this.steps, phase: this.phase, cast: this.cast, playing, done: !!w?.done,
+      answered: this.cast.filter((id) => this.work.get(id).done),
+      ...(playing && this.phase === 'write' && { idea: this.book(p.id).idea }),
+      ...(playing && this.phase === 'draw' && { prompt: this.book(p.id).pages.at(-1).text }) };
   }
 }
 
-class Vote {
-  static min = 3;
-  constructor(room) { this.room = room; this.total = 8; this.items = room.pick('vote', this.total); this.i = -1; }
+// La bombe passe d'un téléphone à l'autre et explose à un moment que personne ne connaît.
+class Bombe {
+  static min = 2;
+  constructor(room) { this.room = room; this.total = 6; this.items = room.pick('bombe', this.total); this.i = -1; this.holder = null; }
+  get secretTimer() { return this.phase === 'bomb'; }
   start() { this.next(); }
   next() {
     if (++this.i >= this.total) return this.room.finish();
-    this.votes = new Map(); this.gains = {}; this.phase = 'vote';
-    this.room.schedule(30000, () => this.reveal());
+    this.phase = 'ready'; this.gains = {}; this.passes = 0;
+    this.room.schedule(4500, () => this.light());
+  }
+  light() {
+    this.phase = 'bomb'; this.move();
+    this.room.schedule(18000 + Math.random() * 27000, () => this.boom());
+  }
+  move() {
+    const others = this.room.active().filter((p) => p.id !== this.holder && p.id !== this.previous);
+    const to = shuffle(others)[0] ?? this.room.active().find((p) => p.id !== this.holder);
+    if (!to) return;
+    this.previous = this.holder; this.holder = to.id; this.since = Date.now();
   }
   action(p, m) {
-    if (this.phase !== 'vote' || m.a !== 'vote' || this.votes.has(p.id) || !this.room.players.get(m.id)?.plays) return;
-    this.votes.set(p.id, m.id);
+    // Un court délai évite de renvoyer la bombe sans répondre.
+    if (this.phase !== 'bomb' || m.a !== 'pass' || p.id !== this.holder || Date.now() - this.since < 700) return;
+    this.passes++; this.move();
+  }
+  check() { if (this.phase === 'bomb' && !this.room.active().some((p) => p.id === this.holder)) this.move(); }
+  boom() {
+    this.phase = 'reveal';
+    for (const p of this.room.active()) if (p.id !== this.holder) { this.gains[p.id] = 200; this.room.award(p.id, 200); }
+    this.room.schedule(7000, () => this.next());
+  }
+  view() {
+    return { round: this.i + 1, total: this.total, phase: this.phase, theme: this.items[this.i], passes: this.passes,
+      ...(this.phase !== 'ready' && { holder: this.holder }), ...(this.phase === 'reveal' && { gains: this.gains }) };
+  }
+}
+
+/* Mini-défis de Panique !. make(difficile) renvoie { title, ms, data, good? } ; `good` reste dans le moteur. */
+const int = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const PAIRS = [['🐸', '🐢'], ['😀', '😃'], ['🍎', '🍅'], ['🐶', '🐻'], ['🌕', '🌝'], ['🦊', '🐱'], ['🍋', '🍌'], ['⚽', '🏀']];
+const INKS = ['ROUGE', 'BLEU', 'VERT', 'JAUNE'];
+const MICRO = {
+  tap: (hard) => ({ title: `Tape ${hard ? 35 : 25} fois !`, ms: 9000, data: { n: hard ? 35 : 25 } }),
+  freeze: () => ({ title: 'Ne touche à RIEN !', ms: 5000, data: {} }),
+  stop: () => ({ title: 'Arrête à 5 secondes pile', ms: 9000, data: {} }),
+  ink() {
+    const [word, ink] = shuffle([0, 1, 2, 3]);
+    return { title: 'De quelle couleur est ce mot ?', ms: 6000, data: { word: INKS[word], ink, options: INKS }, good: ink };
+  },
+  odd(hard) {
+    const [a, b] = shuffle(PAIRS[int(0, PAIRS.length - 1)]), n = hard ? 35 : 25, good = int(0, n - 1);
+    return { title: "Trouve l'intrus !", ms: 9000, data: { grid: Array.from({ length: n }, (_, i) => (i === good ? b : a)) }, good };
+  },
+  order: () => ({ title: 'Touche de 1 à 6, dans l’ordre', ms: 9000, data: { numbers: shuffle([1, 2, 3, 4, 5, 6]) } }),
+  calc(hard) {
+    const a = int(3, 9), b = int(3, 9), c = int(1, 9), r = hard ? a * b - c : a + b;
+    const options = shuffle([r, r + 1, r - 1, r + 10]);
+    return { title: hard ? `${a} × ${b} − ${c} = ?` : `${a} + ${b} = ?`, ms: 7000, data: { options }, good: options.indexOf(r) };
+  },
+  contrary() {
+    const dir = int(0, 1);
+    return { title: `Fais le CONTRAIRE\u00a0: touche ${dir ? 'la DROITE' : 'la GAUCHE'}`, ms: 4500, data: { options: ['GAUCHE', 'DROITE'] }, good: 1 - dir };
+  },
+  small() {
+    const options = shuffle([...new Set([int(100, 299), int(300, 499), int(500, 699), int(700, 899)])]);
+    return { title: 'Touche le plus PETIT nombre', ms: 5000, data: { options }, good: options.indexOf(Math.min(...options)) };
+  },
+};
+class Panique {
+  static min = 1;
+  constructor(room) {
+    this.room = room; this.total = 10; this.i = -1;
+    const kinds = Object.keys(MICRO);
+    this.list = [...shuffle(kinds), ...shuffle(kinds)].slice(0, this.total);
+  }
+  start() { this.next(); }
+  next() {
+    if (++this.i >= this.total) return this.room.finish();
+    this.kind = this.list[this.i]; this.micro = MICRO[this.kind](this.room.level === 'adultes');
+    this.out = new Map(); this.gains = {}; this.phase = 'ready';
+    this.room.schedule(2800, () => { this.phase = 'play'; this.room.schedule(this.micro.ms, () => this.reveal()); });
+  }
+  action(p, m) {
+    if (this.phase !== 'play' || m.a !== 'micro' || this.out.has(p.id)) return;
+    const { good } = this.micro;
+    if (this.kind === 'freeze') this.out.set(p.id, { ok: false });
+    else if (this.kind === 'stop') { if (!(m.v >= 0 && m.v < 60000)) return; this.out.set(p.id, { ok: true, ms: Math.round(m.v) }); }
+    else this.out.set(p.id, { ok: good === undefined ? m.v === true : m.v === good });
     this.check();
   }
-  check() { if (this.phase === 'vote' && this.room.active().every((p) => this.votes.has(p.id))) this.reveal(); }
+  check() { if (this.phase === 'play' && this.room.active().every((p) => this.out.has(p.id))) this.reveal(); }
   reveal() {
     this.phase = 'reveal';
-    const count = {};
-    for (const id of this.votes.values()) count[id] = (count[id] ?? 0) + 1;
-    const top = Math.max(0, ...Object.values(count));
-    this.winners = top > 1 ? Object.keys(count).filter((id) => count[id] === top) : [];
-    for (const [id, choice] of this.votes) if (this.winners.includes(choice)) { this.gains[id] = 500; this.room.award(id, 500); }
-    this.room.schedule(12000, () => this.next());
+    if (this.kind === 'freeze') for (const p of this.room.active()) if (!this.out.has(p.id)) this.out.set(p.id, { ok: true });
+    let ok = [...this.out].filter(([, o]) => o.ok);
+    if (this.kind === 'stop') ok.sort((a, b) => Math.abs(a[1].ms - 5000) - Math.abs(b[1].ms - 5000));
+    this.top = ok.map(([id]) => id);
+    this.top.forEach((id, i) => { this.gains[id] = this.kind === 'freeze' ? 200 : [500, 400, 300][i] ?? 200; this.room.award(id, this.gains[id]); });
+    this.room.schedule(5000, () => this.next());
   }
   view(p) {
-    return {
-      round: this.i + 1, total: this.total, phase: this.phase, q: this.items[this.i],
-      mine: this.votes.get(p.id) ?? null, answered: [...this.votes.keys()],
-      ...(this.phase === 'reveal' && { picks: Object.fromEntries(this.votes), winners: this.winners, gains: this.gains }),
-    };
+    return { round: this.i + 1, total: this.total, phase: this.phase, kind: this.kind, title: this.micro.title,
+      ...(this.phase === 'play' && { data: this.micro.data }), answered: [...this.out.keys()], mine: this.out.get(p.id) ?? null,
+      ...(this.phase === 'reveal' && { top: this.top, gains: this.gains, ...(this.kind === 'stop' && { times: Object.fromEntries([...this.out].map(([id, o]) => [id, o.ms])) }) }) };
   }
 }
 
@@ -271,4 +371,4 @@ class Imposteur {
   }
 }
 
-export const GAMES = { imposteur: Imposteur, bluff: Bluff, vote: Vote, dessin: Dessin, blind: Blind, quiz: Quiz };
+export const GAMES = { chaine: Chaine, bombe: Bombe, panique: Panique, loup: Loup, imposteur: Imposteur, dessin: Dessin, blind: Blind, quiz: Quiz };

@@ -15,7 +15,7 @@ export class Room {
     this.results = null; this.used = {}; this.seq = 0; this.touched = Date.now();
     // Clé secrète qui permet à une tablette de devenir écran de contrôle.
     this.key = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
-    this.level = 'tous'; this.pace = 'normal'; this.paused = null; this.custom = { vote: [], dessin: [] };
+    this.level = 'tous'; this.pace = 'normal'; this.paused = null; this.custom = { bombe: [], dessin: [] };
   }
 
   connected() { return [...this.players.values()].filter((p) => p.ws); }
@@ -44,7 +44,7 @@ export class Room {
     // L'admin d'origine retrouve son rôle en revenant, même après une longue veille.
     if (p.id === this.owner || (!this.players.get(this.host)?.ws && !this.hostTimer)) this.host = p.id;
     if (this.host === p.id) { clearTimeout(this.hostTimer); this.hostTimer = null; }
-    if (this.game?.strokes) this.send(p, { t: 'strokes', list: this.game.strokes });
+    if (this.game?.strokesFor) this.send(p, { t: 'strokes', list: this.game.strokesFor(p) });
     this.update();
     return { player: p };
   }
@@ -105,8 +105,8 @@ export class Room {
     if (Object.hasOwn(LEVELS, m.level ?? '')) this.level = m.level;
     if (Object.hasOwn(PACES, m.pace ?? '')) this.pace = m.pace;
     if (typeof m.plays === 'boolean' && !this.game && !p.screen) p.plays = m.plays;
-    for (const key of ['vote', 'dessin']) {
-      if (Array.isArray(m.custom?.[key])) this.custom[key] = m.custom[key].slice(0, 60).map((x) => clean(x, key === 'vote' ? 120 : 30)).filter(Boolean);
+    for (const key of ['bombe', 'dessin']) {
+      if (Array.isArray(m.custom?.[key])) this.custom[key] = m.custom[key].slice(0, 60).map((x) => clean(x, key === 'bombe' ? 80 : 30)).filter(Boolean);
     }
   }
   editPlayer(m) {
@@ -134,9 +134,9 @@ export class Room {
       players: [...this.players.values()].map(({ ws, ...p }) => p) };
   }
   restore(d) {
-    Object.assign(this, { key: d.key ?? this.key, owner: d.owner, host: d.owner, level: d.level, pace: d.pace, custom: d.custom });
+    Object.assign(this, { key: d.key ?? this.key, owner: d.owner, host: d.owner, level: d.level, pace: d.pace, custom: { ...this.custom, ...d.custom } });
     for (const p of d.players) this.players.set(p.id, { ...p, ws: null });
-    this.used = Object.fromEntries(Object.entries(d.used ?? {}).map(([k, v]) => [k, new Set(this.pool(k).filter((x) => v.includes(key(x))))]));
+    this.used = Object.fromEntries(Object.entries(d.used ?? {}).filter(([k]) => CONTENT[k]).map(([k, v]) => [k, new Set(this.pool(k).filter((x) => v.includes(key(x))))]));
   }
 
   // Une seule échéance à la fois ; `seq` identifie la phase en cours.
@@ -183,7 +183,7 @@ export class Room {
       this.send(p, {
         t: 'state', code: this.code, me: p.id, host: this.host, anchor: this.anchor, admin: this.isAdmin(p), sound: this.sound(), players, seq: this.seq, results: this.results, level: this.level, pace: this.pace,
         ...(this.isAdmin(p) && { custom: this.custom, key: this.key }),
-        game: this.game && { type: this.type, paused: !!this.paused, left: this.paused ?? Math.max(0, this.deadline - Date.now()), duration: this.duration, ...this.game.view(p) },
+        game: this.game && { type: this.type, paused: !!this.paused, ...(!this.game.secretTimer && { left: this.paused ?? Math.max(0, this.deadline - Date.now()), duration: this.duration }), ...this.game.view(p) },
       });
     }
   }

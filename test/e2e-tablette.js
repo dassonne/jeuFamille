@@ -42,8 +42,8 @@ for (const type of ['imposteur', 'dessin', 'quiz']) {
     assert.equal(await tab.locator('main .word').count(), 0);
   }
   // Une saisie dans le panneau survit au changement d'étape
-  await tab.fill('#c-vote', 'brouillon'); await tab.click('main [data-act=skip]'); await tab.waitForTimeout(200);
-  assert.equal(await tab.inputValue('#c-vote'), 'brouillon');
+  await tab.fill('#c-bombe', 'brouillon'); await tab.click('main [data-act=skip]'); await tab.waitForTimeout(200);
+  assert.equal(await tab.inputValue('#c-bombe'), 'brouillon');
   await shot(tab, `tab-${type}`);
   await tab.click('aside [data-act=pause]'); await ps[1].getByRole('heading', { name: 'Pause' }).waitFor(); await tab.click('aside [data-act=pause]');
   await tab.click('aside [data-act=stop]'); await tab.click('[data-act=lobby]'); await ps[0].waitForSelector('.code');

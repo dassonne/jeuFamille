@@ -3,7 +3,7 @@
 Des jeux de soirée pour 2 à 20 personnes, dans le navigateur, sans rien installer.
 On crée une partie, les autres scannent le QR code ou tapent le code à 4 lettres.
 
-- **Chacun sur son téléphone** : L'imposteur, Le menteur, Qui de nous…, Dessine !, Blind test, Quiz des familles
+- **Chacun sur son téléphone** : Téléphone dessiné, La bombe, Panique !, Loup-garou (dès 5 joueurs), L'imposteur, Dessine !, Blind test, Quiz des familles
 - **Un seul téléphone** : Mimes, L'imposteur
 - **Écran de contrôle** : une tablette pilote la partie et l'affiche pour tous, sans jouer. Elle crée la partie elle-même, ou s'y relie depuis Réglages admin → Relier une tablette
 - **Trois publics** : Enfants 8–16 ans, Tous ensemble, Adultes

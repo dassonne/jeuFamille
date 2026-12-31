@@ -1,4 +1,4 @@
-import { $, esc, seg, toast, paint, playTune, stopTune, unlockAudio } from './ui.js';
+import { $, esc, seg, toast, paint, playTune, stopTune, unlockAudio, say, blip, boom } from './ui.js';
 import { LEVELS } from './content.js';
 import { hostRoom, joinRoom, ownsRoom } from './net.js';
 import qrcode from './vendor/qrcode.mjs';
@@ -7,9 +7,11 @@ import { openLocal, viewLocal, actLocal, holdLocal } from './local.js';
 const AVATARS = [...'🦊🐸🐼🦁🐙🦄🐧🐯🐨🦉🐷🐝🦖🐳🦜🐢'];
 const PACES = { calme: 'Calme', normal: 'Normal', rapide: 'Rapide' };
 const GAMES = {
+  chaine: { icon: '☎️', name: 'Téléphone dessiné', min: 3, color: '#f2b632', text: 'Écris, dessine, devine… et découvrez le désastre.' },
+  bombe: { icon: '💣', name: 'La bombe', min: 2, color: '#ff8f6b', text: 'Réponds vite et refile-la. Elle va exploser !' },
+  panique: { icon: '⚡', name: 'Panique !', min: 1, color: '#a9c7f5', text: 'Dix mini-défis de quelques secondes.' },
+  loup: { icon: '🐺', name: 'Loup-garou', min: 5, color: '#b9b2e8', text: 'La nuit, les loups dévorent. Le jour, le village accuse.' },
   imposteur: { icon: '🕵️', name: "L'imposteur", min: 3, color: '#f39b86', text: 'Un traître ne connaît pas le mot secret. Démasquez-le.', rule: 'Chacun dit à voix haute un indice sur le mot secret. Trop précis, tu aides l’imposteur. Trop vague, on te soupçonne.' },
-  bluff: { icon: '🤥', name: 'Le menteur', min: 2, color: '#f2b632', text: 'Invente une fausse définition et piège les autres.' },
-  vote: { icon: '👉', name: 'Qui de nous…', min: 3, color: '#a9c7f5', text: 'Qui en serait capable ? Votez comme la majorité.' },
   dessin: { icon: '✏️', name: 'Dessine !', min: 2, color: '#8fd0b5', text: "L'un dessine sur son téléphone, les autres devinent." },
   blind: { icon: '🎵', name: 'Blind test', min: 1, color: '#d9b3ec', text: 'Reconnais l’air, version vieille console.' },
   quiz: { icon: '🧠', name: 'Quiz des familles', min: 1, color: '#f6d9a0', text: 'Vite et bien : la rapidité rapporte.' },
@@ -53,7 +55,7 @@ function receive(m) {
     S = m; page = 'room'; joining = false;
     if (!m.admin) panel = false;
     deadline = Date.now() + (m.game?.left ?? 0);
-    draw(); autoTune();
+    draw(); autoTune(); sounds(); narrate();
   } else if (m.t === 'strokes') { strokes = m.list; repaint(); }
   else if (m.t === 'seg') { strokes.push(m.s); segment(m.s); }
   else if (m.t === 'toast') toast(m.text);
@@ -87,7 +89,7 @@ const nb = (n) => n.toLocaleString('fr-FR');
 function home() {
   if (urlKey && urlCode) return `<div class="stack"><h1>Écran de contrôle</h1><p>Cet appareil va piloter et afficher la partie ${esc(urlCode)}. Il ne joue pas.</p><button class="btn" data-act="pair">Relier cet écran</button></div>`;
   const last = store.get('jf-session');
-  return `<div class="stack"><h1>Jeu de familles</h1><p>Huit jeux de soirée. Chacun sur son téléphone, sans rien installer.</p>
+  return `<div class="stack"><h1>Jeu de familles</h1><p>Des jeux de soirée qui font rire et crier. Chacun sur son téléphone, sans rien installer.</p>
   <div class="card stack"><label>Ton prénom <span class="muted">(ou celui de votre duo, si vous partagez un téléphone)</span><input id="name" maxlength="14" autocomplete="off" data-key="name" value="${esc(me.name)}"></label>
     <div class="avatars" role="group" aria-label="Avatar">${AVATARS.map((a) => `<button data-act="avatar" data-v="${a}" aria-label="Avatar ${a}" aria-pressed="${a === me.avatar}">${a}</button>`).join('')}</div>
     <label>Ta famille <span class="muted">(facultatif, pour le classement par familles)</span><input id="family" maxlength="18" autocomplete="off" data-key="family" value="${esc(me.family)}"></label>
@@ -139,7 +141,7 @@ function admin() {
       ${onScreen() ? '' : `<h3>Mon rôle</h3>${S.game ? '<p class="muted">Modifiable entre deux jeux.</p>' : seg('plays', { true: 'Je joue', false: "J'anime seulement" }, String(P(S.me).plays))}`}</div>
     ${onScreen() ? (S.game ? `<div class="card stack tight"><h3>Classement de la soirée</h3>${ranking('score')}</div>` : '') : `<details class="card"><summary>Relier une tablette</summary><div class="stack"><p>Scanne ce code avec la tablette : elle affichera le jeu et pourra tout piloter. Ne le montre pas aux joueurs.</p><img class="qr" src="${qr(S.code, S.key)}" alt="QR code pour relier une tablette"><button class="btn alt" data-act="sharectl">Envoyer le lien</button></div></details>`}
     <div class="card stack"><h3>Vos blagues à vous</h3><p class="muted">Une idée par ligne. Elles passent en priorité.</p>
-      <label>Qui de nous…<textarea id="c-vote" data-key="cv" placeholder="chanterait à table toute la soirée">${esc(S.custom?.vote.join('\n'))}</textarea></label>
+      <label>Thèmes pour La bombe<textarea id="c-bombe" data-key="cv" placeholder="une phrase que papi répète tout le temps">${esc(S.custom?.bombe.join('\n'))}</textarea></label>
       <label>Mots à dessiner<textarea id="c-dessin" data-key="cd" placeholder="la voiture de papi">${esc(S.custom?.dessin.join('\n'))}</textarea></label><button class="btn" data-act="custom">Enregistrer</button></div>
     <div class="card stack"><h3>Joueurs</h3>${S.players.filter((p) => !p.screen).map((p) => `<div class="stack tight pl" data-key="${p.id}"><div class="row between"><b>${esc(p.avatar)} ${esc(p.name)}${p.online ? '' : ' (déconnecté)'}</b><span>${nb(p.score)} pts</span></div>
       <input aria-label="Famille de ${esc(p.name)}" placeholder="Famille" maxlength="18" data-change="family" data-id="${p.id}" value="${esc(p.family)}">
@@ -152,6 +154,17 @@ const waiting = (g) => `<div class="people">${S.players.filter((p) => p.online &
 const gain = (g) => (P(S.me).plays ? `<p class="gain">${g.gains[S.me] ? `+${nb(g.gains[S.me])} points` : 'Pas de point cette fois'}</p>` : '');
 const voters = (g, v) => Object.keys(g.picks).filter((id) => g.picks[id] === v);
 
+const tools = () => `<div class="pal">${COLORS.map((c) => `<button style="--k:${c}" data-act="color" data-v="${c}" aria-label="${c === '#ffffff' ? 'Gomme' : 'Couleur'}" aria-pressed="${c === color}">${c === '#ffffff' ? '🧽' : ''}</button>`).join('')}</div><div class="row"><button class="btn alt sm grow" data-act="width">Trait ${width > 10 ? 'épais' : 'fin'}</button><button class="btn alt sm grow" data-act="clear">Tout effacer</button></div>`;
+const ROLES = {
+  loup: { icon: '🐺', name: 'Loup-garou', text: 'Chaque nuit, dévore un villageois. Le jour, fais l’innocent.' },
+  voyante: { icon: '🔮', name: 'Voyante', text: 'Chaque nuit, découvre la carte d’un joueur.' },
+  sorciere: { icon: '🧪', name: 'Sorcière', text: 'Tu as une potion pour sauver et une pour tuer, à usage unique.' },
+  chasseur: { icon: '🏹', name: 'Chasseur', text: 'Si tu es éliminé, tu emportes quelqu’un avec toi.' },
+  villageois: { icon: '🧑‍🌾', name: 'Villageois', text: 'Observe, débats et trouve les loups.' },
+};
+const INK = ['#d2281e', '#2f6fdb', '#2b9a4b', '#f2d032'];
+let micro = {};
+
 const VIEWS = {
   quiz(g) {
     const done = g.phase === 'reveal', can = !done && g.mine === null && P(S.me).plays;
@@ -159,17 +172,69 @@ const VIEWS = {
       <div class="opts">${g.options.map((o, i) => `<button class="opt ${g.mine === i ? 'mine' : ''} ${done ? (i === g.good ? 'good' : 'bad') : ''}" data-act="answer" data-i="${i}" ${can ? '' : 'disabled'}>${esc(o)}${done && voters(g, i).length ? `<small>${tags(voters(g, i))}</small>` : ''}</button>`).join('')}</div></div>${done ? gain(g) : waiting(g)}`;
   },
   blind(g) { return VIEWS.quiz(g); },
-  bluff(g) {
-    const plays = P(S.me).plays, head = `<p class="muted center">Que veut dire</p><p class="word">${esc(g.word)}</p>`;
-    if (g.phase === 'write') return `<div class="card stack">${head}${!plays ? '' : g.mine ? `<p class="center">Ta définition est prête :<br><b>${esc(g.mine)}</b></p>` : `<label>Invente une définition crédible<textarea id="bluff" maxlength="120" data-key="b${g.round}" placeholder="Quelque chose que les autres vont croire"></textarea></label><button class="btn" data-act="write">Valider</button>`}</div>${waiting(g)}`;
-    const done = g.phase === 'reveal';
-    return `<div class="card stack">${head}<h3>${done ? 'Qui a piégé qui ?' : 'Laquelle est vraie ?'}</h3><div class="opts">${g.options.map((o, i) => `<button class="opt ${g.myVote === i ? 'mine' : ''} ${done && o.by === 'truth' ? 'good' : ''}" data-act="bvote" data-i="${i}" ${!done && plays && g.myVote === null && !o.own ? '' : 'disabled'}>${esc(o.text)}${o.own ? '<small>La tienne</small>' : ''}${done ? `<small>${o.by === 'truth' ? 'La vraie définition' : o.by === 'decoy' ? 'Un leurre du jeu' : `Inventée par ${tag(o.by)}`}${voters(g, i).length ? `. ${o.by === 'truth' ? 'Trouvée par' : 'A piégé'} ${tags(voters(g, i))}` : ''}</small>` : ''}</button>`).join('')}</div></div>${done ? gain(g) : waiting(g)}`;
+  chaine(g) {
+    if (g.phase === 'album') {
+      const canLike = !g.liked && g.by !== S.me;
+      return `<div class="card stack center"><p class="muted">Le carnet de ${tag(g.owner)}, page ${g.page + 1}/${g.pages}</p>
+        ${g.text === null ? `<p>${tag(g.by)} a dessiné <b>« ${esc(g.before)} »</b></p><canvas id="cv" width="800" height="800" data-key="al${g.round}-${g.page}"></canvas>`
+        : `<p>${g.page ? `${tag(g.by)} y a vu` : `Au départ, ${tag(g.by)} voulait`}</p><p class="word">${esc(g.text)}</p>`}
+        ${g.last && g.page ? (g.kept ? '<p><b>La phrase a survécu ! +300 pour tout le carnet</b></p>' : `<p>Au départ, c'était <b>« ${esc(g.first)} »</b></p>`) : ''}</div>
+        <button class="btn alt" style="font-size:22px" data-act="like" ${canLike ? '' : 'disabled'}>😂 ${g.likes || ''}</button>`;
+    }
+    if (!g.playing) return `<div class="card stack center"><p class="big">☎️</p><h2>${{ write: 'Chacun écrit une phrase absurde', draw: 'Tout le monde dessine', guess: 'Tout le monde devine' }[g.phase]}</h2></div>${waiting(g)}`;
+    if (g.done) return `<div class="card stack center"><p class="big">👌</p><h2>C'est envoyé !</h2><p>On attend les autres. Pas de spoiler.</p></div>${waiting(g)}`;
+    if (g.phase === 'write') return `<div class="card stack"><h2>Écris une phrase absurde à dessiner</h2><textarea id="line" maxlength="80" data-key="w" aria-label="Ta phrase" placeholder="${esc(g.idea)}"></textarea><p class="muted">Pas d'idée ? Valide sans rien écrire, on prendra celle affichée en gris.</p><button class="btn" data-act="line">Valider</button></div>${waiting(g)}`;
+    if (g.phase === 'draw') return `<div class="stack tight"><p class="center">Dessine</p><h2 class="center">${esc(g.prompt)}</h2><canvas id="cv" width="800" height="800" data-key="ch${g.round}"></canvas>${tools()}<button class="btn" data-act="drawn">J'ai fini</button></div>`;
+    return `<div class="stack tight"><canvas id="cv" width="800" height="800" data-key="cg${g.round}"></canvas><label>Qu'est-ce que c'est ?<input id="line" maxlength="80" autocomplete="off" data-key="g${g.round}" placeholder="Décris la scène"></label><button class="btn" data-act="line">Valider</button></div>${waiting(g)}`;
   },
-  vote(g) {
-    const done = g.phase === 'reveal';
-    if (done) return `<div class="card stack center"><h2>Qui de nous ${esc(g.q)} ?</h2>${g.winners.length ? `<p class="big">${g.winners.map((id) => esc(P(id)?.avatar ?? '')).join('')}</p><p class="word">${g.winners.map((id) => esc(P(id)?.name ?? '')).join(' et ')}</p>` : '<p class="word">Personne ne fait l’unanimité</p>'}
-      <div class="stack tight">${S.players.filter((p) => voters(g, p.id).length).map((p) => `<p><b>${esc(p.name)}</b> : ${tags(voters(g, p.id))}</p>`).join('')}</div></div>${gain(g)}`;
-    return `<div class="card stack"><h2>Qui de nous ${esc(g.q)} ?</h2><div class="opts two">${S.players.filter((p) => p.plays).map((p) => `<button class="opt ${g.mine === p.id ? 'mine' : ''}" data-act="pvote" data-id="${p.id}" ${g.mine === null && P(S.me).plays ? '' : 'disabled'}>${esc(p.avatar)} ${esc(p.name)}</button>`).join('')}</div></div>${waiting(g)}`;
+  bombe(g) {
+    if (g.phase === 'ready') return `<div class="card stack center"><p class="muted">Cite à voix haute</p><p class="word">${esc(g.theme)}</p><p>Bombe sur ton écran ? Réponds, puis touche-la pour l’envoyer. Pas deux fois la même réponse !</p></div>`;
+    const mine = g.holder === S.me;
+    if (g.phase === 'reveal') return `<div class="card stack center"><p class="big">💥</p><p class="word">${mine ? 'BOUM ! C’est pour toi' : `BOUM ! ${tag(g.holder)}`}</p><p>La bombe a changé de main ${g.passes} fois.</p></div>${gain(g)}`;
+    return mine ? `<button class="bomb" data-act="pass"><span>💣</span><b>${esc(g.theme)}</b>Réponds, puis touche !</button>`
+      : `<div class="card stack center"><p class="muted">${esc(g.theme)}</p><p class="big">😰</p><h2>La bombe est chez ${tag(g.holder)}</h2></div>`;
+  },
+  panique(g) {
+    const plays = P(S.me).plays, title = `<h2 class="center">${esc(g.title)}</h2>`;
+    if (g.phase === 'ready') return `<div class="card stack center"><p class="muted">Prêt ?</p><p class="word">${esc(g.title)}</p></div>`;
+    if (g.phase === 'reveal') return `<div class="card stack"><h2 class="center">${esc(g.title)}</h2>${g.top.length ? `<ol class="rank">${g.top.slice(0, 5).map((id) => `<li>${tag(id)}<b>${g.times ? `${(g.times[id] / 1000).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s` : `+${g.gains[id]}`}</b></li>`).join('')}</ol>` : '<p class="center">Personne ! La honte collective.</p>'}</div>${gain(g)}`;
+    if (!plays) return `<div class="card stack center"><p class="word">${esc(g.title)}</p></div>${waiting(g)}`;
+    if (g.mine) return `<div class="card stack center"><p class="big">${g.mine.ok ? '👌' : '💀'}</p><h2>${g.kind === 'stop' ? 'Réponse dans un instant…' : g.mine.ok ? 'Réussi !' : 'Raté !'}</h2></div>${waiting(g)}`;
+    if (micro.seq !== S.seq) micro = { seq: S.seq, n: 0, at: performance.now() };
+    const d = g.data, pick = (o, i, style = '') => `<button class="opt center" style="min-height:76px;font-size:22px;${style}" data-act="mpick" data-i="${i}">${esc(o)}</button>`;
+    const body = {
+      tap: () => `<button class="bomb calm" data-act="mtap"><span>👆</span><b>${d.n - micro.n}</b></button>`,
+      freeze: () => '<p class="big">🧊</p><p class="center">Pas un doigt sur l’écran…</p>',
+      stop: () => '<button class="bomb calm" data-act="mstop"><span>⏱️</span><b>STOP</b>Le chrono tourne déjà. Compte dans ta tête !</button>',
+      ink: () => `<p class="word" style="font-size:52px;color:${INK[d.ink]};-webkit-text-stroke:1px #22201c">${d.word}</p><div class="opts two">${d.options.map((o, i) => pick(o, i)).join('')}</div>`,
+      odd: () => `<div class="emo">${d.grid.map((e, i) => `<button data-act="mpick" data-i="${i}" aria-label="Case ${i + 1}">${e}</button>`).join('')}</div>`,
+      order: () => `<div class="opts" style="grid-template-columns:repeat(3,1fr)">${d.numbers.map((n) => `<button class="opt center" style="min-height:84px;font-size:32px" data-act="morder" data-i="${n}" ${n <= micro.n ? 'disabled' : ''}>${n <= micro.n ? '✓' : n}</button>`).join('')}</div>`,
+    }[g.kind] ?? (() => `<div class="opts two">${d.options.map((o, i) => pick(o, i, g.kind === 'contrary' ? 'min-height:150px' : '')).join('')}</div>`);
+    return `<div class="card stack">${title}${body()}</div>`;
+  },
+  loup(g) {
+    const R = (r) => `${ROLES[r].icon} ${ROLES[r].name}`, left = g.alive.length;
+    const targets = (list, label = '') => `<div class="opts two">${list.map((id) => `<button class="opt ${g.mine === id ? 'mine' : ''}" data-act="lg" data-a="pick" data-id="${id}" ${g.phase !== 'hunter' && g.mine !== null && !(g.role === 'loup' && g.phase === 'night') ? 'disabled' : ''}>${tag(id)}${label}${Object.entries(g.pack ?? {}).filter(([, t]) => t === id).map(([w]) => `<small>${tag(w)}</small>`).join('')}</button>`).join('')}</div>`;
+    const others = g.alive.filter((id) => id !== S.me);
+    const card = g.role && g.living ? `<details class="card"><summary>Revoir ma carte (en cachette)</summary><p>Tu es <b>${R(g.role)}</b>.${g.mates?.length ? ` Avec toi : ${tags(g.mates)}.` : ''}${Object.entries(g.seen ?? {}).map(([id, r]) => `<br>${tag(id)} est ${R(r)}.`).join('')}</p></details>` : '';
+    const ghost = g.roles && g.phase !== 'reveal' ? `<div class="card stack tight"><h3>👻 Tu es un fantôme : tu sais tout, mais chut !</h3><p>${g.cast.map((id) => `${tag(id)} : ${R(g.roles[id])}`).join('<br>')}</p></div>` : '';
+    const village = `<div class="people">${g.alive.map((id) => `<span class="chip">${tag(id)}</span>`).join('')}${g.dead.map((d) => `<span class="chip off">${tag(d.id)} ${ROLES[d.role].icon}</span>`).join('')}</div>`;
+    const chips = waiting({ ...g, cast: g.alive });
+    if (g.phase === 'role') return !g.role ? `<div class="card stack center"><p class="big">🐺</p><h2>Chacun découvre sa carte</h2><p>${Object.entries(g.deck).map(([r, n]) => `${n} × ${R(r)}`).join('<br>')}</p></div>${chips}`
+      : `<div class="card stack center"><p class="muted">Cache ton écran ! Tu es</p><p class="big">${ROLES[g.role].icon}</p><p class="word">${ROLES[g.role].name}</p><p>${ROLES[g.role].text}</p>${g.mates?.length ? `<p>Avec toi : <b>${tags(g.mates)}</b></p>` : ''}<button class="btn" data-act="lg" data-a="ready" ${g.mine ? 'disabled' : ''}>${g.mine ? 'On attend les autres…' : "J'ai vu ma carte"}</button></div><p class="muted">Dans ce village : ${Object.entries(g.deck).map(([r, n]) => `${n} × ${ROLES[r].name}`).join(', ')}.</p>`;
+    if (g.phase === 'night') {
+      if (!g.living) return `<div class="card stack center"><p class="big">🌙</p><h2>Nuit ${g.round}. Le village dort…</h2></div>${ghost}${chips}`;
+      const q = { loup: 'Qui voulez-vous dévorer ?', voyante: 'De qui veux-tu voir la carte ?' }[g.role] ?? 'À ton avis, qui est un loup ?';
+      return `<p class="muted center">🌙 Nuit ${g.round}. Silence, et cache ton écran.</p><div class="card stack"><h2>${q}</h2>${targets(others.filter((id) => !g.mates?.includes(id)))}<p class="muted">${g.role === 'loup' ? (g.mates.some((id) => g.alive.includes(id)) ? 'Mettez-vous d’accord : tu peux changer d’avis.' : 'Ton choix est définitif quand tous ont joué.') : g.role === 'voyante' ? (g.mine ? `<b>${tag(g.mine)} est ${R(g.seen[g.mine])}</b>` : 'Tu verras sa carte aussitôt.') : 'Ce choix ne compte pas : il sert à couvrir le bruit des loups.'}</p></div>${chips}`;
+    }
+    if (g.phase === 'witch') return 'heal' in g ? `<div class="card stack"><h2>🧪 Sorcière, à toi</h2>${g.mine ? '<p>C’est fait.</p>' : `<p>${g.victim ? `Les loups ont attaqué <b>${tag(g.victim)}</b>.` : 'Personne n’a été attaqué.'}</p>${g.victim && g.heal ? `<button class="btn" data-act="lg" data-a="heal">Sauver ${tag(g.victim)}</button>` : ''}<button class="btn alt" data-act="lg" data-a="pass">Ne rien faire</button>${g.poison ? `<h3>Ou empoisonner quelqu'un</h3>${targets(others.filter((id) => id !== g.victim))}` : '<p class="muted">Tu n’as plus de poison.</p>'}`}</div>`
+      : `<div class="card stack center"><p class="big">🧪</p><h2>La sorcière réfléchit…</h2></div>${ghost}`;
+    if (g.out) return `<div class="card stack center"><p class="big">${{ dawn: '🌅', verdict: '⚖️', shot: '🏹' }[g.phase]}</p>${g.out.length ? g.out.map((o) => `<h2>${tag(o.id)} ${g.phase === 'dawn' ? 'n’a pas survécu à la nuit' : g.phase === 'shot' ? 'est abattu par le chasseur' : 'est éliminé par le village'}</h2><p>Sa carte : <b>${R(o.role)}</b></p>`).join('') : `<h2>${g.phase === 'dawn' ? 'Personne n’est mort cette nuit !' : 'Égalité : personne n’est éliminé'}</h2>`}
+      ${g.ballot ? `<div class="stack tight">${g.cast.filter((id) => Object.values(g.ballot).includes(id)).map((id) => `<p><b>${tag(id)}</b> : ${tags(Object.keys(g.ballot).filter((v) => g.ballot[v] === id))}</p>`).join('')}</div>` : ''}</div>${village}`;
+    if (g.phase === 'hunter') return g.hunter === S.me ? `<div class="card stack"><h2>🏹 Chasseur, ta dernière flèche</h2><p>Qui emportes-tu avec toi ?</p>${targets(g.alive)}</div>` : `<div class="card stack center"><p class="big">🏹</p><h2>${tag(g.hunter)} était le chasseur, et va tirer…</h2></div>`;
+    if (g.phase === 'day') return `<div class="card stack center"><p class="big">☀️</p><h2>Débattez : qui est un loup ?</h2><p>${left} survivants. Accusez, défendez-vous, mentez.</p></div>${village}${card}${ghost}`;
+    if (g.phase === 'vote') return `<div class="card stack"><h2>Qui éliminer ?</h2>${g.living ? targets(others) : `<p>${g.role ? 'Les fantômes ne votent pas.' : 'Le village vote.'}</p>`}</div>${chips}${card}${ghost}`;
+    return `<div class="card stack center"><p class="big">${g.win === 'loups' ? '🐺' : '🎉'}</p><h2>${g.win === 'loups' ? 'Les loups ont gagné !' : 'Le village a gagné !'}</h2><p>${g.cast.map((id) => `${tag(id)} : <b>${R(g.roles[id])}</b>`).join('<br>')}</p></div>${gain(g)}`;
   },
   imposteur(g) {
     const role = g.role === 'imposteur' ? `<p class="word">Tu es l'imposteur</p><p class="center">Tu ne connais pas le mot. Écoute, improvise, fais semblant.</p>` : g.role === 'innocent' ? `<p class="muted center">Le mot secret est</p><p class="word">${esc(g.word)}</p>` : '<p class="center">Tu regardes cette manche.</p>';
@@ -185,7 +250,7 @@ const VIEWS = {
     if (g.phase === 'choose') return `<div class="card stack center">${mine ? `<h2>Que vas-tu dessiner ?</h2><div class="opts">${g.choices.map((c, i) => `<button class="opt" data-act="choose" data-i="${i}">${esc(c)}</button>`).join('')}</div>` : `<p class="big">✏️</p><h2>${tag(g.drawer)} choisit un mot…</h2>`}</div>`;
     const done = g.phase === 'reveal', drawing = mine && !done, can = !mine && !done && !g.found.includes(S.me) && P(S.me).plays;
     return `<div class="stack tight" data-key="d${g.round}${drawing}"><p class="${g.word ? 'word' : 'blank'}" ${g.word ? '' : 'style="font-size:22px"'}>${esc(g.word ?? g.hint)}</p><canvas id="cv" width="800" height="800" data-key="cv${g.round}${drawing}"></canvas>
-      ${drawing ? `<div class="pal">${COLORS.map((c) => `<button style="--k:${c}" data-act="color" data-v="${c}" aria-label="${c === '#ffffff' ? 'Gomme' : 'Couleur'}" aria-pressed="${c === color}">${c === '#ffffff' ? '🧽' : ''}</button>`).join('')}</div><div class="row"><button class="btn alt sm grow" data-act="width">Trait ${width > 10 ? 'épais' : 'fin'}</button><button class="btn alt sm grow" data-act="clear">Tout effacer</button></div>` : ''}
+      ${drawing ? `${tools()}` : ''}
       ${can ? '<form class="row" data-submit="guess"><input id="guess" class="grow" maxlength="40" autocomplete="off" enterkeyhint="send" aria-label="Ta réponse" placeholder="Ta réponse"><button class="btn sm" style="min-height:50px">OK</button></form>' : ''}
       ${done ? gain(g) : `<div class="stack tight" aria-live="polite">${[...g.feed].reverse().map((f) => `<p>${tag(f.id)} ${f.ok ? '<b>a trouvé !</b>' : `: ${esc(f.text)}`}</p>`).join('') || `<p class="muted">${mine ? 'Ni lettres, ni chiffres !' : `${tag(g.drawer)} dessine.`}</p>`}</div>`}</div>`;
   },
@@ -193,9 +258,9 @@ const VIEWS = {
 
 function gameView() {
   const g = S.game, info = GAMES[g.type];
-  return `<div class="stack"><div class="stack tight"><div class="row between"><h3>${info.icon} ${info.name} <span class="muted">${g.round}/${g.total}</span></h3><span class="secs" id="secs"></span></div><div class="bar" id="bar"><i data-live="1"></i></div></div>
+  return `<div class="stack"><div class="stack tight"><div class="row between"><h3>${info.icon} ${info.name} <span class="muted">${g.total ? `${g.round}/${g.total}` : `Nuit ${g.round}`}</span></h3><span class="secs" id="secs"></span></div><div class="bar" id="bar"><i data-live="1"></i></div></div>
     ${g.paused ? `<div class="card stack center"><p class="big">⏸️</p><h2>Pause</h2>${isHost() ? '<button class="btn" data-act="pause">Reprendre</button>' : ''}</div>` : VIEWS[g.type](g)}
-    ${isHost() ? `<div class="row admin"><button class="btn sm grow" data-act="skip" ${g.paused ? 'disabled' : ''}>${g.phase === 'reveal' ? 'Suite' : g.phase === 'talk' ? 'Passer au vote' : 'Passer'}</button>${onScreen() ? '' : '<button class="btn alt sm" data-act="panel">Admin</button>'}</div>` : ''}</div>`;
+    ${isHost() ? `<div class="row admin"><button class="btn sm grow" data-act="skip" ${g.paused ? 'disabled' : ''}>${g.phase === 'reveal' ? 'Suite' : g.phase === 'talk' || g.phase === 'day' ? 'Passer au vote' : 'Passer'}</button>${onScreen() ? '' : '<button class="btn alt sm" data-act="panel">Admin</button>'}</div>` : ''}</div>`;
 }
 
 function draw() {
@@ -205,7 +270,7 @@ function draw() {
   else if (page === 'home') html = home();
   else if (page === 'local') html = viewLocal();
   else html = `${online ? '' : `<p class="off-bar">${link?.host ? 'Réseau coupé : reconnexion…' : 'Reconnexion…'}</p>`}${panel ? admin() : S.game ? gameView() : S.results ? results() : lobby()}`;
-  const view = page === 'room' ? `${panel}${S.game?.type}${S.game?.round}${S.game?.phase}${!!S.results}` : page + joining;
+  const view = page === 'room' ? `${panel}${S.game?.type}${S.game?.round}${S.game?.phase}${S.game?.page ?? ''}${!!S.results}` : page + joining;
   const wide = page === 'room' && onScreen();
   document.body.classList.toggle('wide', wide);
   // Une clé par écran : on repart d'une page neuve quand l'écran change.
@@ -219,6 +284,7 @@ function draw() {
 function clock() {
   const s = $('#secs');
   if (!s || !S?.game) return;
+  if (S.game.duration === undefined) { s.textContent = '?'; $('#bar i').style.width = '100%'; $('#bar').classList.add('low'); return; }
   const left = S.game.paused ? S.game.left : Math.max(0, deadline - Date.now());
   s.textContent = Math.ceil(left / 1000);
   $('#bar').classList.toggle('low', left < 6000);
@@ -229,6 +295,32 @@ function autoTune() {
   const g = S.game;
   if (g?.type === 'blind' && g.phase === 'question' && !g.paused && S.sound === S.me && tunePlayed !== S.seq) { tunePlayed = S.seq; playTune(g.tune); }
 }
+
+// Voix du meneur de jeu, sur l'appareil principal seulement. Elle ne dit que ce qui est public.
+let told = '';
+function narrate() {
+  const g = S.game, at = g?.type === 'loup' ? `${S.seq}` : '';
+  if (at === told) return;
+  told = at;
+  if (!at || g.paused || S.sound !== S.me) return;
+  const names = (g.out ?? []).map((o) => `${P(o.id)?.name ?? ''}, ${ROLES[o.role].name}`).join(', et ');
+  say({ role: 'Découvrez votre carte en secret.', night: 'La nuit tombe. Tout le monde regarde son écran, en silence.', witch: 'La sorcière se réveille.',
+    dawn: names ? `Le jour se lève. Cette nuit, le village a perdu ${names}.` : 'Le jour se lève. Personne n’est mort cette nuit !',
+    day: 'Débattez. Qui est un loup garou ?', vote: 'Il est temps de voter.', verdict: names ? `Le village a éliminé ${names}.` : 'Égalité. Personne n’est éliminé.',
+    hunter: 'Le chasseur tire sa dernière flèche.', shot: `Le chasseur emporte ${names}.`, reveal: g.win === 'loups' ? 'Les loups ont gagné !' : 'Le village a gagné !' }[g.phase]);
+}
+
+// Bruitages de la bombe : tic-tac sur l'appareil principal, alerte chez celui qui la reçoit, explosion partout.
+let bombAt = '';
+function sounds() {
+  const g = S.game, now = g?.type === 'bombe' ? `${g.round}${g.phase}${g.holder}` : '';
+  if (now === bombAt) return;
+  bombAt = now;
+  if (!now || g.paused) return;
+  if (g.phase === 'reveal') { boom(); navigator.vibrate?.(g.holder === S.me ? [500, 80, 500] : 150); }
+  else if (g.holder === S.me) { blip(880); navigator.vibrate?.(120); }
+}
+setInterval(() => { const g = S?.game; if (g?.type === 'bombe' && g.phase === 'bomb' && !g.paused && S.sound === S.me) blip(1400, 0.03); }, 500);
 
 /* ---------- Dessin ---------- */
 function segment({ c, w, p }) {
@@ -243,7 +335,7 @@ function segment({ c, w, p }) {
 function repaint() { const c = $('#cv'); if (!c) return; c.getContext('2d').clearRect(0, 0, 800, 800); strokes.forEach(segment); }
 function pen() {
   const c = $('#cv');
-  if (S.game?.drawer !== S.me || S.game.phase !== 'draw') return;
+  if (S.game?.phase !== 'draw' || !(S.game.drawer === S.me || S.game.playing)) return;
   let buf = null, last = null, sent = 0;
   const at = (e) => { const r = c.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * 800 / r.width), Math.round((e.clientY - r.top) * 800 / r.height)]; };
   const flush = () => { if (!buf || buf.length < 2) return; const s = { c: color, w: color === '#ffffff' ? 40 : width, p: buf }; strokes.push(s); act('draw', { s }); buf = [...last]; sent = Date.now(); };
@@ -298,15 +390,26 @@ const ACTIONS = {
   level(d) { send({ t: 'settings', level: d.v }); },
   pace(d) { send({ t: 'settings', pace: d.v }); },
   plays(d) { send({ t: 'settings', plays: d.v === 'true' }); },
-  custom() { send({ t: 'settings', custom: { vote: lines('#c-vote'), dessin: lines('#c-dessin') } }); toast('Enregistré.'); },
+  custom() { send({ t: 'settings', custom: { bombe: lines('#c-bombe'), dessin: lines('#c-dessin') } }); toast('Enregistré.'); },
   pts(d) { send({ t: 'player', id: d.id, add: Number(d.v) }); },
   give(d) { if (confirm(`Nommer ${P(d.id).name} admin à ta place ?`)) send({ t: 'player', id: d.id, admin: true }); },
   kick(d) { if (confirm(`Retirer ${P(d.id).name} de la partie ?`)) send({ t: 'kick', id: d.id }); },
   reset() { if (confirm('Remettre tous les scores à zéro ?')) send({ t: 'reset' }); },
   tune() { playTune(S.game.tune); },
   answer(d) { act('answer', { i: Number(d.i) }); },
-  write() { act('write', { text: $('#bluff').value }); },
-  bvote(d) { act('vote', { i: Number(d.i) }); },
+  lg(d) { act(d.a, d.id ? { id: d.id } : {}); },
+  line() { act('done', { text: $('#line').value }); },
+  drawn() { act('done'); },
+  like() { act('like'); },
+  pass() { act('pass'); },
+  mpick(d) { act('micro', { v: Number(d.i) }); },
+  mtap() { if (++micro.n === S.game.data.n) act('micro', { v: true }); draw(); },
+  mstop() { act('micro', { v: performance.now() - micro.at }); },
+  morder(d) {
+    if (Number(d.i) !== micro.n + 1) return act('micro', { v: false });
+    if (++micro.n === 6) act('micro', { v: true });
+    draw();
+  },
   pvote(d) { act('vote', { id: d.id }); },
   iguess(d) { act('guess', { i: Number(d.i) }); },
   choose(d) { act('choose', { i: Number(d.i) }); },
@@ -319,6 +422,12 @@ document.addEventListener('click', (e) => {
   if (!b) return;
   if (b.dataset.act.startsWith('l-')) actLocal(b.dataset.act, b.dataset);
   else ACTIONS[b.dataset.act]?.(b.dataset);
+});
+// Brouillon : si le temps s'écoule, ce qui est déjà écrit compte.
+document.addEventListener('input', (e) => { if (e.target.id === 'line' && S?.game?.type === 'chaine') act('draft', { text: e.target.value }); });
+document.addEventListener('pointerdown', (e) => {
+  const g = S?.game;
+  if (g?.kind === 'freeze' && g.phase === 'play' && !g.mine && !g.paused && P(S.me).plays && !e.target.closest('.admin')) act('micro', { v: false });
 });
 document.addEventListener('submit', (e) => {
   e.preventDefault();

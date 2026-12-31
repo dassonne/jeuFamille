@@ -30,12 +30,20 @@ function morph(from, to) {
 }
 
 // Petit synthétiseur pour le blind test et les signaux.
-let ctx;
+let ctx, spoke = false;
+export function say(text) {
+  if (!text || !window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'fr-FR'; u.rate = 0.95;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
 export function unlockAudio() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   ctx ??= new AC();
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  // iPhone n'autorise la voix qu'après un premier appel lancé par un toucher.
+  if (!spoke && window.speechSynthesis) { spoke = true; speechSynthesis.speak(new SpeechSynthesisUtterance('')); }
 }
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 export function parseTune(notes) {
@@ -61,3 +69,18 @@ export function playTune({ tempo, notes }) {
   }
 }
 export const beep = () => { playTune({ tempo: 240, notes: 'c c c2' }); navigator.vibrate?.(400); };
+export function blip(freq, len = 0.12) {
+  if (!ctx || ctx.state !== 'running') return;
+  const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+  o.type = 'square'; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + len);
+}
+export function boom() {
+  if (!ctx || ctx.state !== 'running') return;
+  const len = 1.2, buf = ctx.createBuffer(1, ctx.sampleRate * len, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3;
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter();
+  s.buffer = buf; f.type = 'lowpass'; f.frequency.value = 700;
+  s.connect(f).connect(ctx.destination); s.start();
+}

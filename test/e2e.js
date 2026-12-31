@@ -5,14 +5,16 @@ import { PeerServer } from 'peer';
 import { serve } from './serve.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
-const shots = process.env.SHOTS, N = 10, URL_ = 'http://localhost:3111/jeuFamille/';
-const web = serve(3111);
-PeerServer({ port: 9111, host: '127.0.0.1', path: '/' });
+const shots = process.env.SHOTS, N = 10, PORT = Number(process.env.E2E_PORT ?? 3111), URL_ = `http://localhost:${PORT}/jeuFamille/`;
+// E2E_GAMES=loup,quiz limite les jeux testés (et saute la fin) : on peut lancer plusieurs parts en parallèle.
+const ONLY = process.env.E2E_GAMES?.split(',');
+const web = serve(PORT);
+PeerServer({ port: PORT + 6000, host: '127.0.0.1', path: '/' });
 const browser = await chromium.launch();
 const errors = [];
 async function phone(i, url = URL_) {
   const ctx = await browser.newContext({ viewport: { width: 375, height: 700 }, hasTouch: true, isMobile: true });
-  await ctx.addInitScript(() => { globalThis.JF_PEER = { host: 'localhost', port: 9111, path: '/', config: { iceServers: [] } }; });
+  await ctx.addInitScript((port) => { globalThis.JF_PEER = { host: 'localhost', port, path: '/', config: { iceServers: [] } }; }, PORT + 6000);
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(`J${i} ${e.stack}`));
   p.on('dialog', (d) => d.accept());
@@ -39,13 +41,50 @@ await host.waitForFunction((n) => document.querySelectorAll('.people .chip').len
 await shot(host, '02-salon');
 console.log('10 joueurs connectés');
 
-for (const type of ['imposteur', 'bluff', 'vote', 'dessin', 'blind', 'quiz']) {
+for (const type of ONLY ?? ['chaine', 'bombe', 'panique', 'loup', 'imposteur', 'dessin', 'blind', 'quiz']) {
   await click(host, `[data-act=start][data-v=${type}]`);
   const seen = new Set();
-  for (let k = 0; k < 90 && !(await host.$('[data-act=lobby]')); k++) {
+  for (let k = 0; k < (type === 'loup' ? 200 : 90) && !(await host.$('[data-act=lobby]')); k++) {
     await host.waitForTimeout(120);
     for (const [i, p] of all.entries()) {
-      if (type === 'bluff' && await p.$('#bluff')) { await p.fill('#bluff', `Outil du village numéro ${i}`, { timeout: 1000 }).catch(() => {}); if (!seen.has('w')) { seen.add('w'); await shot(p, `${type}-ecrire`); } await p.click('[data-act=write]', { timeout: 1000 }).catch(() => {}); continue; }
+      if (type === 'chaine') {
+        const draws = await p.$('[data-act=drawn]'), line = await p.$('#line');
+        if (draws) {
+          const b = await p.locator('#cv').boundingBox();
+          await p.mouse.move(b.x + 60, b.y + 60); await p.mouse.down(); await p.mouse.move(b.x + 250, b.y + 200 + 5 * i, { steps: 6 }); await p.mouse.up();
+          if (!seen.has('cd')) { seen.add('cd'); await shot(p, 'chaine-dessin'); }
+          await p.click('[data-act=drawn]', { timeout: 1000 }).catch(() => {});
+        } else if (line) {
+          const guess = await p.$('#cv');
+          if (guess) assert.ok(await p.evaluate(() => document.querySelector('#cv').getContext('2d').getImageData(0, 0, 800, 800).data.some(Boolean)), 'dessin à deviner visible');
+          await p.fill('#line', `un canard numéro ${i} en vacances`, { timeout: 1000 }).catch(() => {});
+          if (!seen.has(`c${!!guess}`)) { seen.add(`c${!!guess}`); await shot(p, guess ? 'chaine-devine' : 'chaine-ecrit'); }
+          await p.click('[data-act=line]', { timeout: 1000 }).catch(() => {});
+        } else if (i && await p.$('[data-act=like]:enabled')) {
+          if (await p.$('#cv') && !seen.has('al')) { seen.add('al'); await shot(p, 'chaine-album'); }
+          await p.click('[data-act=like]', { timeout: 500 }).catch(() => {});
+        }
+        continue;
+      }
+      if (type === 'loup') {
+        const act = await p.evaluate(() => {
+          const b = [...document.querySelectorAll('[data-act=lg]:not(:disabled)')];
+          if (!b.length || document.querySelector('.opt.mine')) return null;
+          const x = b[Math.floor(Math.random() * b.length)], a = `${document.querySelector('h2, .word')?.textContent}`;
+          x.click(); return a;
+        });
+        if (act && !seen.has(act) && seen.size < 12) { seen.add(act); await shot(p, `loup-${seen.size}`); }
+        continue;
+      }
+      if (type === 'bombe') { if (await p.$('[data-act=pass]')) { if (!seen.has('b')) { seen.add('b'); await shot(p, 'bombe-porteur'); await p.waitForTimeout(750); } await p.click('[data-act=pass]', { timeout: 500, force: true }).catch(() => {}); seen.add('passee'); } continue; }
+      if (type === 'panique') {
+        const kind = await p.evaluate(() => document.querySelector('[data-act=mtap],[data-act=mstop],[data-act=morder],[data-act=mpick]')?.dataset.act);
+        if (kind && !seen.has(kind)) { seen.add(kind); await shot(p, `panique-${kind}`); }
+        if (kind === 'mtap') await p.evaluate(() => { for (let k = 0; k < 40; k++) document.querySelector('[data-act=mtap]')?.click(); });
+        else if (kind === 'morder') await p.evaluate(() => { for (let k = 1; k < 7; k++) document.querySelector(`[data-act=morder][data-i="${k}"]`)?.click(); });
+        else if (kind) await p.evaluate((a) => document.querySelector(`[data-act=${a}]`)?.click(), kind);
+        continue;
+      }
       if (type === 'dessin' && await p.$('.pal') && !seen.has('draw')) {
         seen.add('draw');
         const b = await p.locator('#cv').boundingBox();
@@ -69,7 +108,7 @@ for (const type of ['imposteur', 'bluff', 'vote', 'dessin', 'blind', 'quiz']) {
     const txt = await host.textContent('.admin .btn').catch(() => '');
     const tag = `${type}-${txt === 'Suite' ? 'resultat' : txt === 'Passer au vote' ? 'indices' : 'jeu'}`;
     if (txt && !seen.has(tag)) { seen.add(tag); await shot(host, tag); await shot(guests[0], `${tag}-invite`); }
-    if (txt === 'Suite' || txt === 'Passer au vote' || (type === 'dessin' && seen.has('draw'))) await host.click('[data-act=skip]', { timeout: 500 }).catch(() => {});
+    if (txt === 'Suite' || txt === 'Passer au vote' || (type === 'dessin' && seen.has('draw')) || (type === 'bombe' && seen.has('passee')) || (type === 'loup' && (await host.$('.big') || k % 6 === 5)) || (type === 'panique' && await host.getByText('Prêt ?').count()) || (type === 'chaine' && await host.$('[data-act=like]'))) await host.click('[data-act=skip]', { timeout: 500 }).catch(() => {});
   }
   await host.waitForSelector('[data-act=lobby]', { timeout: 5000 });
   if (type === 'quiz') await shot(host, 'podium');
@@ -78,6 +117,7 @@ for (const type of ['imposteur', 'bluff', 'vote', 'dessin', 'blind', 'quiz']) {
   console.log(type, 'OK');
 }
 await shot(host, '03-salon-scores');
+if (ONLY) { assert.deepEqual(errors, []); await browser.close(); process.exit(0); }
 
 // Admin : pause visible chez tous
 await click(host, '[data-act=start][data-v=quiz]'); await click(host, '[data-act=panel]'); await shot(host, 'admin');

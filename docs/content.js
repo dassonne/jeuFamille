@@ -85,36 +85,6 @@ const QUIZ_TOUS = [
 
 const DESSIN_TOUS = `chat|parapluie|girafe|pizza|vélo|sapin|fantôme|château|dinosaure|guitare|hélicoptère|escargot|fusée|pirate|licorne|cactus|pingouin|bonhomme de neige|crocodile|tour Eiffel|champignon|lunettes|robot|sirène|volcan|arc-en-ciel|brosse à dents|éléphant|camping|montgolfière|baleine|sorcière|crêpe|tortue|aspirateur|bateau|papillon|hamburger|tracteur|château de sable|araignée|vampire|glace|coccinelle|phare|cochon|ciseaux|momie|trampoline|skateboard|moustache|serpent|tondeuse|île déserte|clown|abeille|valise|épouvantail|kangourou|requin|piano|bougie|échelle|poubelle|couronne|balançoire|poulpe|réveil|igloo|barbecue|toilettes|dragon|train|avocat|croissant|feu d'artifice|chaussette|dentiste|canard|mariage|pêcheur|fourmi|cerf-volant|télévision|horloge|moulin|ananas|astronaute|chauve-souris|toboggan|baguette|flamant rose|cascade|père Noël|lampe|manchot|renard|taupe`.split('|');
 
-// Mots rares et leur vraie définition
-const BLUFF_TOUS = [
-  ['Nycthémère', "Durée de vingt-quatre heures comprenant un jour et une nuit"],
-  ['Coquecigrue', 'Propos absurde ou créature imaginaire et burlesque'],
-  ['Vexillologie', 'Étude des drapeaux'],
-  ['Tyrosémiophile', "Collectionneur d'étiquettes de fromage"],
-  ['Glabelle', 'Espace situé entre les deux sourcils'],
-  ['Philtrum', 'Petit sillon entre le nez et la lèvre supérieure'],
-  ['Palinodie', 'Changement complet d’opinion, rétractation'],
-  ['Sycophante', 'Délateur, dénonciateur'],
-  ['Nidoreux', "Qui a une odeur d'œuf pourri"],
-  ['Ultracrépidarianisme', "Fait de donner son avis sur ce qu'on ne connaît pas"],
-  ['Lallation', 'Babillage du bébé avant qu’il parle'],
-  ['Rémige', "Grande plume de l'aile d'un oiseau"],
-  ['Pétrichor', 'Odeur de la terre après la pluie'],
-  ['Borborygme', 'Gargouillis du ventre'],
-  ['Butyreux', "Qui a l'aspect ou la nature du beurre"],
-  ['Thaumaturge', 'Personne qui fait des miracles'],
-  ['Hallux', 'Gros orteil'],
-  ['Escogriffe', "Homme grand et d'allure dégingandée"],
-  ['Brimborion', 'Petit objet sans valeur'],
-  ['Pandiculation', "Action de s'étirer en bâillant"],
-  ['Sigillographie', 'Étude des sceaux'],
-  ['Barguigner', 'Hésiter, avoir du mal à se décider'],
-  ['Cacochyme', 'De santé fragile et déficiente'],
-  ['Chafouin', "Qui a un air rusé et sournois"],
-  ['Esperluette', 'Nom du signe « & »'],
-];
-
-const VOTE_TOUS = `arriverait en retard à son propre mariage|survivrait le plus longtemps sur une île déserte|mangerait le dernier morceau de gâteau sans rien dire|pourrait devenir célèbre du jour au lendemain|parlerait aux animaux en pensant qu'ils répondent|s'endormirait au milieu d'un film|gagnerait une émission de cuisine|se perdrait avec un GPS|négocierait le prix d'une baguette|pleurerait devant un dessin animé|oublierait où est garée la voiture|ferait le tour du monde sans prévenir|rirait au pire moment|adopterait dix chats|tiendrait le moins longtemps sans téléphone|serait le pire espion|gagnerait un concours de karaoké|tricherait à un jeu de société|garderait un secret toute sa vie|dépenserait un gros lot en une semaine|se ferait élire maire du village|serait encore sur la piste de danse à 5 h du matin|crierait en voyant une araignée|raconterait la même histoire pour la dixième fois|réussirait à brûler des pâtes|partirait en vacances avec trois valises de trop|répondrait « j'arrive » en étant encore sous la douche|écrirait un roman à succès|deviendrait ami avec un inconnu en cinq minutes|résoudrait une enquête policière avant tout le monde|achèterait un objet totalement inutile|se lèverait à 6 h un dimanche par plaisir|réparerait n'importe quoi avec du ruban adhésif|gagnerait une course en sac|ferait la meilleure imitation|abandonnerait ses bonnes résolutions le 2 janvier`.split('|');
 
 const MIME_TOUS = `faire du ski|passer l'aspirateur|un gorille|se brosser les dents|un chef d'orchestre|changer une couche|une poule|jouer au tennis|marcher sur la Lune|un robot|faire des crêpes|un pêcheur|prendre un selfie|un vampire|conduire un bus|avoir un coup de soleil|un kangourou|faire de l'escalade|un magicien|manger des spaghettis|rater son train|un serveur|dompter un lion|jouer du violon|une statue|déballer un cadeau|un surfeur|chercher ses clés|un bébé|faire du yoga|un pingouin|gonfler un ballon|un cow-boy|peindre un mur|être coincé dans un ascenseur|un coiffeur|traire une vache|monter une tente|un toréador|un chat qui se lave|faire la vaisselle|boire un café brûlant|un gardien de but|un fantôme|ouvrir une huître|faire du cheval|un DJ|marcher dans le noir|un moustique|promener un chien|monter un meuble en kit|un zombie|sauter en parachute|un crabe|éternuer|faire un discours|tirer à l'arc|un dentiste|manger un citron|un hélicoptère|danser le rock|un boxeur|rater un gâteau|jouer aux échecs|un singe|faire de la plongée|un photographe|porter un carton trop lourd|un escargot|souffler ses bougies|chercher du réseau|un pirate|planter un arbre|un roi|faire de la luge|un perroquet|marcher sur une brique de jeu|un policier qui fait la circulation|tricoter`.split('|');
 
@@ -166,23 +136,6 @@ const QUIZ_ENFANTS = [
   ['Quel animal est le plus haut du monde ?', 'La girafe', "L'éléphant", 'Le chameau', "L'autruche"],
 ];
 
-const VOTE_ENFANTS = `oublierait son cartable le jour de la rentrée|mangerait des frites à tous les repas|gagnerait un championnat de jeux vidéo|rirait au milieu d'une photo de classe|adopterait un dragon|se cacherait le mieux à cache-cache|inventerait une excuse géniale pour un devoir oublié|passerait la journée en pyjama|ferait le plus gros château de sable|parlerait en dormant|deviendrait super-héros|mangerait un insecte pour gagner un pari|serait directeur de l'école un jour|perdrait une chaussure en courant|finirait un paquet de bonbons en deux minutes|trouverait un trésor|ferait une blague au professeur|dresserait un pingouin|oublierait de se brosser les dents|serait youtubeur|aurait peur dans une maison hantée|ferait la meilleure grimace|partirait vivre sur Mars|tomberait dans la piscine tout habillé`.split('|');
-
-const BLUFF_ENFANTS = [
-  ['Axolotl', 'Animal aquatique qui peut faire repousser ses pattes'],
-  ['Okapi', 'Cousin de la girafe aux pattes rayées'],
-  ['Quokka', "Petit marsupial d'Australie qui semble sourire"],
-  ['Carabistouille', 'Petit mensonge pour rire'],
-  ['Galimatias', 'Discours confus auquel on ne comprend rien'],
-  ['Hurluberlu', 'Personne farfelue et étourdie'],
-  ['Tarabiscoté', 'Beaucoup trop compliqué'],
-  ['Saperlipopette', 'Juron rigolo et démodé'],
-  ['Farfadet', 'Lutin malicieux'],
-  ['Tintinnabuler', 'Sonner comme une petite clochette'],
-  ['Ornithorynque', 'Mammifère à bec qui pond des œufs'],
-  ['Clepsydre', "Horloge qui fonctionne avec de l'eau"],
-];
-
 /* ---------- Contenus réservés aux adultes ---------- */
 const QUIZ_ADULTES = [
   ['Qui a réalisé « Pulp Fiction » ?', 'Quentin Tarantino', 'Martin Scorsese', 'David Fincher', 'Joel Coen'],
@@ -220,18 +173,27 @@ const QUIZ_ADULTES = [
   ['Qui chantait « Non, je ne regrette rien » ?', 'Édith Piaf', 'Dalida', 'Barbara', 'Juliette Gréco'],
   ['Quel navire a coulé en avril 1912 après avoir heurté un iceberg ?', 'Le Titanic', 'Le Lusitania', 'Le France', 'Le Britannic'],
 ];
-const VOTE_ADULTES = `enverrait un message à son ex à 3 h du matin|se réveillerait sans se souvenir du nouvel an|flirterait pour éviter une amende|quitterait son travail sur un coup de tête|stalkerait quelqu'un jusqu'en 2012 sur les réseaux|enverrait un message sur la mauvaise conversation|dirait « un dernier verre » cinq fois|se marierait à Las Vegas|mettrait « urgent » sur un mail qui ne l'est pas|ferait semblant d'être malade pour éviter un dîner|finirait la soirée sur une table|aurait un compte secret sur les réseaux|critiquerait le vin sans rien y connaître|dormirait pendant une visioconférence|dirait du mal du cadeau devant la personne qui l'a offert|irait en boîte à 70 ans|ferait une crise pour une place de parking|donnerait un faux prénom en soirée`.split('|');
 const DESSIN_ADULTES = `gueule de bois|réunion de travail|embouteillage|coup de foudre|impôts|belle-mère|insomnie|divorce|régime|crise de la quarantaine|télétravail|karaoké|enterrement de vie de garçon|jet lag|tire-bouchon|lundi matin|déménagement|contrôle technique|spritz|grève|entretien d'embauche|sieste|tatouage|sauna|procrastination|paparazzi`.split('|');
 const MIME_ADULTES = `avoir la gueule de bois|remplir sa déclaration d'impôts|une visioconférence qui bugue|un premier rendez-vous raté|goûter un grand vin|assembler une poussette|un contrôle d'alcoolémie|danser en boîte à 50 ans|négocier une augmentation|essayer un jean trop petit|retenir un fou rire à un enterrement|un accouchement|parler à son GPS|ouvrir une bouteille de champagne|faire semblant de travailler|une belle-mère qui inspecte la cuisine`.split('|');
 const IMPOSTEUR_ADULTES = `boîte de nuit|bureau|banque|casino|open space|spa|tribunal|notaire|salle d'attente|vernissage|dégustation de vin|agence immobilière|divorce|crémaillère`.split('|');
+
+/* ---------- Téléphone dessiné : idées de phrases ---------- */
+const CHAINE_TOUS = `une vache qui fait du ski|un dinosaure chez le dentiste|papi en trottinette|un pingouin à la plage|une licorne qui mange un kebab|un requin dans une baignoire|le père Noël coincé dans la cheminée|un chat qui conduit un bus|une girafe dans une voiture trop petite|un fantôme qui a peur du noir|un éléphant sur un trampoline|un vampire qui boit un jus de tomate|une poule astronaute|un pirate qui a le mal de mer|un robot amoureux d'un grille-pain|un escargot qui gagne une course|une sorcière en panne de balai|un ours qui fait du yoga|un poulpe qui joue de la batterie|un lion chez le coiffeur|un mouton qui compte des humains|un cochon en parachute|une momie qui se déroule|un crocodile en tutu|un singe qui prend un selfie|une tortue avec un moteur de fusée|un extraterrestre au supermarché|un cactus qui veut un câlin|un chevalier aux toilettes|un hibou qui s'endort en classe|une baguette de pain qui fait du surf|un bonhomme de neige au sauna`.split('|');
+const CHAINE_ENFANTS = `un professeur transformé en grenouille|un dragon qui éteint ses bougies|un hamster géant dans la ville|une pizza qui s'enfuit|un super-héros en pyjama|un zombie à la cantine|une glace qui fond de peur|un chien qui promène son maître|un loup déguisé en mamie|un monstre sous le lit qui a peur`.split('|');
+const CHAINE_ADULTES = `la belle-mère en boîte de nuit|un patron coincé dans l'ascenseur|une réunion qui dure depuis trois jours|un barbecue qui tourne mal|un GPS qui se venge|un marié qui s'enfuit à vélo|un contrôleur fiscal à la plage|un meuble en kit monté à l'envers|une visioconférence sans pantalon|un premier rendez-vous avec un perroquet|un lendemain de fête au bureau|un camping sous l'orage`.split('|');
+
+/* ---------- La bombe : thèmes ---------- */
+const BOMBE_TOUS = `un fruit|un animal de la ferme|une marque de voiture|un pays d'Europe|un truc qui pue|un sport|une raison d'arriver en retard|quelque chose de rond|un prénom qui commence par M|un objet de la cuisine|un fromage|un truc qu'on met dans une valise|un métier|un légume|quelque chose qui fait du bruit|un film|une capitale|un truc qu'on perd tout le temps|un instrument de musique|une partie du corps|un truc qui colle|quelque chose de jaune|un dessert|un animal qui vole|un truc qu'on trouve sous un canapé|une chose qu'on dit au téléphone|un chanteur ou une chanteuse|un truc qui fait peur|une ville de France|un vêtement|une excuse pour ne pas faire la vaisselle|quelque chose de froid|un truc à dire à un chien|un plat avec du fromage fondu|un cadeau raté`.split('|');
+const BOMBE_ENFANTS = `un jeu vidéo|un super-héros|une matière à l'école|un bonbon|un personnage de dessin animé|une excuse pour des devoirs pas faits|un truc dans un cartable|un méchant de film|un Pokémon|un animal de la jungle|un parfum de glace|un truc dégoûtant à manger|un jeu de cour de récré|une insulte rigolote et gentille`.split('|');
+const BOMBE_ADULTES = `un cocktail|une excuse pour quitter une soirée|un cépage ou un vin|une phrase de réunion|un truc qui énerve en couple|une série|un homme ou une femme politique|une appli de téléphone|une chose à ne pas dire à sa belle-mère|une dépense inutile|un tube des années 80|une phrase pour draguer|un symptôme de la gueule de bois|un truc à ne pas dire en entretien`.split('|');
 
 export const LEVELS = { enfants: '8–16 ans', tous: 'Tous ensemble', adultes: 'Adultes' };
 const mix = (own, common) => [...own, ...common];
 export const CONTENT = {
   quiz: { enfants: QUIZ_ENFANTS, tous: [...QUIZ_ENFANTS, ...QUIZ_TOUS], adultes: mix(QUIZ_ADULTES, QUIZ_TOUS) },
   dessin: { enfants: DESSIN_TOUS, tous: DESSIN_TOUS, adultes: mix(DESSIN_ADULTES, DESSIN_TOUS) },
-  bluff: { enfants: BLUFF_ENFANTS, tous: [...BLUFF_ENFANTS, ...BLUFF_TOUS], adultes: BLUFF_TOUS },
-  vote: { enfants: VOTE_ENFANTS, tous: VOTE_TOUS, adultes: VOTE_ADULTES },
+  chaine: { enfants: mix(CHAINE_ENFANTS, CHAINE_TOUS), tous: CHAINE_TOUS, adultes: mix(CHAINE_ADULTES, CHAINE_TOUS) },
+  bombe: { enfants: mix(BOMBE_ENFANTS, BOMBE_TOUS), tous: BOMBE_TOUS, adultes: mix(BOMBE_ADULTES, BOMBE_TOUS) },
   imposteur: { enfants: IMPOSTEUR_TOUS, tous: IMPOSTEUR_TOUS, adultes: mix(IMPOSTEUR_ADULTES, IMPOSTEUR_TOUS) },
   mime: { enfants: MIME_TOUS, tous: MIME_TOUS, adultes: mix(MIME_ADULTES, MIME_TOUS) },
 };
