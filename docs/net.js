@@ -1,6 +1,7 @@
 // Réseau : le téléphone qui crée la partie fait tourner le moteur (Room).
 // Les autres s'y connectent directement en WebRTC. PeerJS ne sert qu'à la mise en relation.
 import { Room } from './engine/room.js';
+import { relayHost, relayJoin, RELAYS } from './relay.js';
 
 const OPTIONS = globalThis.JF_PEER ?? {}; // remplacé par un serveur local dans les tests
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'; // sans voyelles : ni mots gênants, ni confusion O/0 ou I/1
@@ -32,7 +33,7 @@ export const ownsRoom = (code) => saved()?.code === code;
 /* ---------- Côté admin : le moteur ---------- */
 export function hostRoom({ identity, screen, resume, onMessage, onStatus, onFail }) {
   const old = resume ? saved() : null;
-  let code = old?.code ?? newCode(), room, peer, me, closed = false, timer, tries = 0, last = Date.now();
+  let code = old?.code ?? newCode(), room, relay, peer, me, closed = false, timer, tries = 0, last = Date.now();
   const guests = new Set();
 
   function begin() {
@@ -40,6 +41,7 @@ export function hostRoom({ identity, screen, resume, onMessage, onStatus, onFail
     if (old) room.restore(old);
     const loop = { readyState: 1, send: (t) => queueMicrotask(() => !closed && onMessage(JSON.parse(t))), close() {} };
     me = room.join(loop, identity, { screen }).player;
+    relay = relayHost(code, welcome); // pour ceux que la liaison directe n'atteint pas
     room.anchor = me.id; // le moteur tourne ici : ce joueur ne peut pas être retiré
     save();
   }
@@ -110,6 +112,7 @@ export function hostRoom({ identity, screen, resume, onMessage, onStatus, onFail
       if (closed) return;
       closed = true; clearInterval(sweep); clearTimeout(timer);
       for (const g of guests) post(g.conn, { t: 'bye', code: 4003 });
+      relay?.close();
       room?.destroy();
       if (forget) localStorage.removeItem(SAVE);
       const p = peer; setTimeout(() => p?.destroy(), 500);
@@ -119,32 +122,44 @@ export function hostRoom({ identity, screen, resume, onMessage, onStatus, onFail
 
 /* ---------- Côté invité ---------- */
 export function joinRoom({ code, identity, onMessage, onStatus, onFail }) {
-  let peer, conn, closed = false, timer, watch, tries = 0, entered = false, seen = 0;
+  let peer, conn, mode = 0, closed = false, // mode 0 : direct ; 1, 2… : relais
+    timer, watch, tries = 0, entered = false, seen = 0;
   function again() {
     clearTimeout(timer); clearTimeout(watch);
     if (closed) return;
-    const p = peer; peer = conn = null; p?.destroy();
-    if (!entered && tries >= 2) { closed = true; clearInterval(beat); return onFail('Connexion impossible. Essayez tous le même Wi-Fi.'); }
+    const p = peer, c = conn; peer = conn = null; p?.destroy(); if (c?.relay) { c.close(); c.abort(); }
+    mode = (mode + 1) % (RELAYS + 1);
+    if (!entered && tries >= RELAYS * 2 + 1) { closed = true; clearInterval(beat); return onFail("Connexion impossible. Vérifie que l'appareil de l'admin est allumé, page ouverte."); }
     onStatus(false);
-    timer = setTimeout(open, Math.min(5000, 500 * 2 ** tries++));
+    timer = setTimeout(open, entered ? Math.min(4000, 300 * 2 ** tries) : 100);
+    tries++;
+  }
+  function wireUp(c, mine) {
+    c.on('open', () => { if (mine()) post(c, { t: 'join', ...identity }); });
+    c.on('data', reader((m) => {
+      if (!mine()) return;
+      seen = Date.now();
+      if (m.t === 'state' && (!entered || tries || watch)) { clearTimeout(watch); watch = null; entered = true; tries = 0; onStatus(true); }
+      if (m.t !== 'pong') onMessage(m);
+    }));
+    c.on('close', () => mine() && again());
+    c.on('error', () => mine() && again());
   }
   function open() {
     clearTimeout(timer);
     if (closed) return;
+    if (mode) {
+      const c = conn = relayJoin(code, mode - 1), mine = () => c === conn && !closed;
+      watch = setTimeout(() => mine() && again(), 10000);
+      return wireUp(c, mine);
+    }
     const p = peer = new Peer(OPTIONS), mine = () => p === peer && !closed;
-    watch = setTimeout(() => mine() && again(), 15000);
+    // En direct, tout se joue en 1 à 3 secondes : au-delà, on passe par le relais.
+    watch = setTimeout(() => mine() && again(), 7000);
     p.on('open', () => {
       if (!mine() || conn) return;
       const c = conn = p.connect(peerId(code), { reliable: true, serialization: 'raw' });
-      c.on('open', () => { if (mine()) post(c, { t: 'join', ...identity }); });
-      c.on('data', reader((m) => {
-        if (!mine()) return;
-        seen = Date.now();
-        if (m.t === 'state' && (!entered || tries || watch)) { clearTimeout(watch); watch = null; entered = true; tries = 0; onStatus(true); }
-        if (m.t !== 'pong') onMessage(m);
-      }));
-      c.on('close', () => mine() && again());
-      c.on('error', () => mine() && again());
+      wireUp(c, mine);
     });
     p.on('error', (e) => {
       if (!mine()) return;
@@ -163,6 +178,6 @@ export function joinRoom({ code, identity, onMessage, onStatus, onFail }) {
     host: false,
     send(m) { if (conn?.open) { post(conn, m); return true; } return false; },
     wake() { if (closed || !entered) return; seen = Math.max(seen, Date.now() - 19000); if (conn?.open) post(conn, { t: 'ping' }); else { tries = 0; again(); } },
-    close() { if (closed) return; closed = true; clearInterval(beat); clearTimeout(timer); clearTimeout(watch); const p = peer; setTimeout(() => p?.destroy(), 300); },
+    close() { if (closed) return; closed = true; clearInterval(beat); clearTimeout(timer); clearTimeout(watch); const p = peer, c = conn; if (c?.relay) c.close(); setTimeout(() => p?.destroy(), 300); },
   };
 }

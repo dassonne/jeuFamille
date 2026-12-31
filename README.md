@@ -20,7 +20,8 @@ Le site est entièrement dans `docs/`, sans compilation ni serveur.
 ## Comment ça marche
 
 Le téléphone qui crée la partie fait tourner le jeu ; les autres s'y connectent en WebRTC.
-Le service public gratuit de PeerJS met les téléphones en relation (et relaie si besoin).
+Le service public gratuit de PeerJS met les téléphones en relation.
+Si la liaison directe échoue (4G/5G, Wi-Fi d'invités), les messages chiffrés passent par un relais MQTT public (shiftr.io, puis EMQX). Le chiffrement dépend du code à 4 lettres : il décourage les curieux, sans plus.
 Le téléphone hôte doit donc garder la page ouverte. S'il recharge, joueurs et scores sont conservés, mais le jeu en cours s'arrête.
 
 ## Développer

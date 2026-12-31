@@ -11,11 +11,14 @@
     "start": "node test/serve.js",
     "test": "node --test test/*.test.js",
     "e2e": "node test/e2e.js",
+    "e2e:relais": "node test/e2e-relais.js",
     "e2e:tablette": "node test/e2e-tablette.js"
   },
   "devDependencies": {
+    "aedes": "^2.2.1",
     "peer": "^1.0.2",
     "peerjs": "^1.5.5",
-    "qrcode-generator": "^2.0.4"
+    "qrcode-generator": "^2.0.4",
+    "ws": "^8.23.4"
   }
 }
